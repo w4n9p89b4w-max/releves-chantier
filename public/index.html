@@ -62,6 +62,7 @@ body.viewer #newBtn, body.viewer .tb, body.viewer .sheetbar .btn, body.viewer [d
 body.viewer #delChantier, body.viewer .quick, body.viewer [data-addpan], body.viewer [data-delpan], body.viewer #geoBtn,
 body.viewer .strip .add, body.viewer .ck:has(input:not(:checked)), body.viewer #restoreLbl, body.viewer #exportAll, body.viewer .typepick label:has(input:not(:checked)){display:none!important}
 body.viewer #cv{pointer-events:none}
+body.viewer .sheetbar .btn#edPrint{display:inline-flex!important}   /* imprimer une feuille : aussi en consultation */
 body.viewer .f input[readonly], body.viewer .f textarea[readonly], body.viewer .pans input[readonly]{background:transparent;border-color:transparent;padding-left:0}
 #settings{position:fixed;inset:0;z-index:58;background:rgba(10,15,18,.5);display:flex;align-items:center;justify-content:center;padding:16px}
 #settings .box{background:var(--surface);border-radius:16px;width:min(520px,100%);max-height:100%;overflow:auto;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
@@ -353,6 +354,9 @@ textarea.notes{min-height:200px;font-size:17px;line-height:1.55;resize:vertical}
 .hcard .foot{margin-top:auto;display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:13px}
 .hcard .ty{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:2px 7px}
 .brand{cursor:pointer}
+#sheetPrint{display:none}
+@media print{ body.print-sheet > *:not(#sheetPrint){display:none!important} body.print-sheet #sheetPrint{display:flex;align-items:center;justify-content:center;height:100vh}
+  body.print-sheet #sheetPrint img{max-width:100%;max-height:100vh;object-fit:contain} }
 .freetools{display:flex;gap:8px;margin-top:8px}.freetools .btn{flex:1}
 #clientDlg{position:fixed;inset:0;z-index:70;background:rgba(10,15,18,.5);display:flex;align-items:center;justify-content:center;padding:16px}
 #clientDlg .add-box{background:var(--surface);border-radius:16px;width:min(560px,100%);max-height:100%;overflow:auto;padding:22px;display:flex;flex-direction:column;gap:12px}
@@ -1572,6 +1576,7 @@ function drawHTML(){
   </div>
   <div class="sheetbar">
     <input id="edTitle" placeholder="Titre de la feuille" aria-label="Titre de la feuille">
+    <button class="btn sm" type="button" id="edPrint">Imprimer</button>
     <button class="btn sm" type="button" id="edDup">Dupliquer la feuille</button>
     <button class="btn sm" type="button" id="edClear">Tout effacer</button>
     <button class="btn sm danger" type="button" id="edDel">Supprimer la feuille</button>
@@ -1616,6 +1621,7 @@ function mountDrawing(){
   $('#edRedo').onclick = () => { setSel(null); if(!E.redo.length) return; E.undo.push(E.ops); E.ops=E.redo.pop(); changed(); };
   $('#edClear').onclick = () => { setSel(null); if(E.ops.length) pushOps([]); };
   /* Dupliquer : nouvelle feuille avec le même dessin (traits, cotes, textes), modifiable à part */
+  $('#edPrint').onclick = () => { if(E.m) printSheet(E.m, E.ops); };
   $('#edDup').onclick = async () => {
     setSel(null); await saveSheet();
     const src = E.m; if(!src) return;
@@ -2503,6 +2509,24 @@ function fitLabel(label){
   const grp = [...label.querySelectorAll('[data-grp="split"]')];
   if(grp.length){ const pm = Math.min(...grp.map(d=>parseFloat(d.style.fontSize))); grp.forEach(d=>d.style.fontSize = pm.toFixed(2)+'pt'); }
   return Math.ceil(label.getBoundingClientRect().height * 25.4 / 96);
+}
+/* Imprimer une seule feuille (croquis, rapport tôle perforée…) : l'image en grand sur une page A4,
+   en paysage si la feuille est plus large que haute. */
+function printSheet(m, ops){
+  let src = m.data;
+  try{ src = sheetImage(m, structuredClone(ops || m.ops || [])); }catch{}
+  const img = new Image();
+  img.onload = () => {
+    let box = $('#sheetPrint'); if(!box){ box = document.createElement('div'); box.id = 'sheetPrint'; document.body.appendChild(box); }
+    box.innerHTML = ''; box.appendChild(img);
+    let st = $('#pageStyle'); if(!st){ st=document.createElement('style'); st.id='pageStyle'; document.head.appendChild(st); }
+    st.textContent = `@page{size:A4 ${img.naturalWidth > img.naturalHeight ? 'landscape' : 'portrait'};margin:8mm}`;
+    document.body.classList.add('print-sheet');
+    const done = () => { document.body.classList.remove('print-sheet'); box.remove(); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => window.print(), 250);
+  };
+  img.src = src;
 }
 function printWith(mode){
   // mode 'label' : 62 mm de large, longueur selon le contenu ; sinon A4 pour le rapport
