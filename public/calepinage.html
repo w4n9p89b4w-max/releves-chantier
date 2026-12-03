@@ -99,6 +99,7 @@ input.cell{font-size:13px;padding:3px 6px;min-width:130px}
 select.cell{font-size:13px;padding:3px 6px;min-width:150px}
 select.cell.difb{min-width:0;width:auto;font-family:var(--mono)}
 input.cell.toff{min-width:0;width:auto;margin:0}
+input.cell.xlen,input.cell.xn{min-width:0;width:80px;text-align:right}
 tr.off td{opacity:.45;text-decoration:line-through}tr.off td:first-child{text-decoration:none}
 .tchk{display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
 td.pli-img{display:flex;align-items:center;justify-content:flex-end;gap:8px}
@@ -871,7 +872,18 @@ function panTablesHtml(i, letter, off) {
     } else if (s.inRun) sd += `<tr><td>${letter || ''}${s.j + 1}</td>${lab}<td>${fmt(s.len, 3)}</td><td>${pliSelect(i, s.j, s.pl)}</td><td colspan="3" class="hint" style="text-align:left">compté dans la ligne continue de ${fmt(s.run.len, 3)} m</td></tr>`;
     else sd += `<tr><td>${letter || ''}${s.j + 1}</td>${lab}<td>${fmt(s.len, 3)}</td><td>${pliSelect(i, s.j, s.pl)}</td><td>${s.pieces || '·'}</td><td>${s.pl ? fmt(s.rec, 3) : '·'}</td><td>${s.pl ? fmt(s.mlTot, 3) + (s.run ? ` <span class="hint">(ligne de ${fmt(s.run.len, 3)} m, ${s.run.keys.length} côtés)</span>` : '') : '·'}</td></tr>`;
   });
-  return `<div class="pan-tables"><div class="tbl">${tb}</tbody></table></div><div class="tbl"><h3 class="sub">Côtés et pliages</h3>${sd}</tbody></table></div></div>`;
+  sd += `</tbody></table><h3 class="sub" style="margin-top:12px">Pliages en plus (hors côtés dessinés)</h3>`;
+  const xs = extraPli(i);
+  if (xs.length) {
+    sd += `<table><thead><tr><th>Pliage</th><th>Longueur (m)</th><th>Nombre</th><th>Pièces</th><th>Recouvr.</th><th>ML total</th><th></th></tr></thead><tbody>`;
+    xs.forEach(x => {
+      const sel = pliSelect(i, x.k, x.pl).replace('class="cell pli"', 'class="cell xpl"').replace(`id="pli_${i}_${x.k}"`, `id="xpl_${i}_${x.k}"`).replace(`data-e="${x.k}"`, `data-x="${x.k}"`);
+      sd += `<tr><td>${sel}</td><td><input class="cell xlen" data-pan="${i}" data-x="${x.k}" value="${x.len ? fmt(x.len, 3) : ''}" placeholder="0.000" inputmode="decimal"></td><td><input class="cell xn" data-pan="${i}" data-x="${x.k}" value="${x.n}" inputmode="numeric"></td><td>${x.pl && x.len > 0 ? x.pieces : '·'}</td><td>${x.pl && x.len > 0 ? fmt(x.rec, 3) : '·'}</td><td>${x.pl && x.len > 0 ? fmt(x.mlTot, 3) : '·'}</td><td><button class="xdel" data-pan="${i}" data-x="${x.k}" title="Retirer ce pliage">×</button></td></tr>`;
+    });
+    sd += `</tbody></table>`;
+  }
+  sd += `<div class="row"><button class="xadd" data-pan="${i}">+ Ajouter un pliage</button></div>`;
+  return `<div class="pan-tables"><div class="tbl">${tb}</tbody></table></div><div class="tbl"><h3 class="sub">Côtés et pliages</h3>${sd}</div></div>`;
 }
 function renderCal() {
   if (!P.pans.length) { $('#allPans').innerHTML = `<div class="card"><p class="err">Aucun pan. Dessine-en un dans l'onglet Dessin.</p></div>`; renderOrder(); return; }
@@ -954,6 +966,25 @@ $('#allPans').addEventListener('change', e => {
   } else if (el.classList.contains('lab')) { if (!p.labels) p.labels = []; p.labels[j] = el.value.trim(); }
   else if (el.classList.contains('toff')) { p.offStrips = p.offStrips || {}; if (el.checked) delete p.offStrips[j]; else p.offStrips[j] = true; }
   else if (el.classList.contains('difb')) { p.sansBiais = p.sansBiais || {}; if (v === '0') p.sansBiais[j] = true; else delete p.sansBiais[j]; }
+  update();
+});
+// pliages en plus : ajouter, modifier, retirer
+$('#allPans').addEventListener('click', e => {
+  const b = e.target.closest('.xadd,.xdel'); if (!b) return;
+  const p = P.pans[+b.dataset.pan]; if (!p) return;
+  hist(); p.pliExtra = p.pliExtra || [];
+  if (b.classList.contains('xadd')) p.pliExtra.push({ pl: '', len: '', n: 1 }); else p.pliExtra.splice(+b.dataset.x, 1);
+  update();
+});
+$('#allPans').addEventListener('change', e => {
+  const el = e.target; if (!el.matches('.xpl,.xlen,.xn')) return;
+  const p = P.pans[+el.dataset.pan], x = p && p.pliExtra && p.pliExtra[+el.dataset.x]; if (!x) return;
+  let v = el.value;
+  if (el.classList.contains('xpl') && v === '__autre') { const t = prompt('Nom du pliage :', ''); if (!t || !t.trim()) { update(); return; } v = t.trim(); }
+  hist();
+  if (el.classList.contains('xpl')) x.pl = v.trim();
+  else if (el.classList.contains('xlen')) { const r = evalExpr(v); x.len = isFinite(r) && r > 0 ? r : num(v); }
+  else x.n = Math.max(1, Math.round(num(v) || 1));
   update();
 });
 $('#allPans').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('cell')) e.target.blur(); });
@@ -1163,6 +1194,14 @@ function pliPieces(len) {
   const pieces = len > 1e-6 ? (len <= L ? 1 : Math.ceil((len - R) / (L - R) - 1e-9)) : 0;
   return { pieces, rec: pieces > 1 ? (pieces - 1) * R : 0 };
 }
+// pliages en plus d'un pan (hors côtés dessinés) : { pl, len, n } → pièces, recouvrement, ML total
+function extraPli(i) {
+  const p = P.pans[i]; if (!p || !p.pliExtra) return [];
+  return p.pliExtra.map((x, k) => {
+    const len = num(x.len), n = Math.max(1, Math.round(num(x.n) || 1)), pp = pliPieces(len);
+    return { k, pl: x.pl || '', len, n, pieces: pp.pieces * n, rec: pp.rec * n, mlTot: (len + pp.rec) * n };
+  });
+}
 // lignes continues : côtés alignés, bout à bout, avec le même pliage (ex. une rive coupée par des pans collés) = une seule ligne
 let RUNS = null;
 function computeRuns() {
@@ -1239,6 +1278,11 @@ function pliageList() {
     const o = m.get(s.pl) || { ml: 0, rec: 0, tot: 0, pieces: 0 };
     o.ml += s.len; o.rec += s.rec; o.tot += s.mlTot; o.pieces += s.pieces; m.set(s.pl, o);
   }));
+  P.pans.forEach((_, i) => { if (ALL[i] && ALL[i].err) return; extraPli(i).forEach(x => {
+    if (!x.pl || !(x.len > 0)) return;
+    const o = m.get(x.pl) || { ml: 0, rec: 0, tot: 0, pieces: 0 };
+    o.ml += x.len * x.n; o.rec += x.rec; o.tot += x.mlTot; o.pieces += x.pieces; m.set(x.pl, o);
+  }); });
   return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'fr', { numeric: true }));
 }
 // les pliages suivent les côtés quand on ajoute / retire un sommet
@@ -1629,6 +1673,7 @@ async function exportPdf(mode) {
     const yT = M + 108, yMax = 200, pg2 = doc.internal.getNumberOfPages();
     const tRows = r.strips.map(t => [t.rep, fmt(t.cov, 3), fmt(t.L, 3), t.off ? '' : diffTxt(t), t.off ? 'retirée' : fmtF(t.Lc), t.off ? '0' : t.pieces.length > 1 ? t.pieces.length + ' x ' + fmtF(t.pieces[0]) : '1']);
     const sRows = panSides(i).map(s => s.inRun || s.shared ? [s.j + 1, s.label, fmt(s.len, 3), s.pl || '-', 'inclus', '-', '-'] : [s.j + 1, s.label, fmt(s.len, 3), s.pl || '-', s.pieces || '-', s.pl ? fmt(s.rec, 3) : '-', s.pl ? fmt(s.mlTot, 3) : '-']);
+    extraPli(i).forEach(x => { if (x.pl && x.len > 0) sRows.push(['+', x.n > 1 ? `en plus ×${x.n}` : 'en plus', fmt(x.len, 3), x.pl, x.pieces, fmt(x.rec, 3), fmt(x.mlTot, 3)]); });
     const tHead = [['Repère', 'Largeur', 'Long. initiale', 'Différence', 'Long. finie', 'Pièces']];
     let fs = 8, pad = 1.1, rowH, capL, rest;
     for (; fs >= 5.5; fs -= 0.5) {
@@ -1687,7 +1732,7 @@ async function exportPli(mode) {
   const who = [[I.nom, I.prenom].filter(Boolean).join(' '), I.ville || I.adresse || ''].filter(s => String(s || '').trim()).join(' · ');
   const L = num(P.settings.plLen) || 3, R = Math.min(num(P.settings.plRec), L * 0.9);
   // lignes de détail : chaque côté qui porte ce pliage
-  const det = t => { const out = []; P.pans.forEach((p, i) => panSides(i).forEach(s => { if (s.pl === t && !s.shared && s.mlTot > 0) out.push([(p.name || 'Pan ' + (i + 1)) + ' · côté ' + (s.j + 1) + (s.label ? ' (' + s.label + ')' : ''), fmt(s.len, 3) + ' m', s.pieces + ' pièce' + (s.pieces > 1 ? 's' : '')]); })); return out; };
+  const det = t => { const out = []; P.pans.forEach((p, i) => panSides(i).forEach(s => { if (s.pl === t && !s.shared && s.mlTot > 0) out.push([(p.name || 'Pan ' + (i + 1)) + ' · côté ' + (s.j + 1) + (s.label ? ' (' + s.label + ')' : ''), fmt(s.len, 3) + ' m', s.pieces + ' pièce' + (s.pieces > 1 ? 's' : '')]); })); P.pans.forEach((p, i) => extraPli(i).forEach(x => { if (x.pl === t && x.len > 0) out.push([(p.name || 'Pan ' + (i + 1)) + ' · en plus' + (x.n > 1 ? ' ×' + x.n : ''), fmt(x.len, 3) + ' m', x.pieces + ' pièce' + (x.pieces > 1 ? 's' : '')]); })); return out; };
   const head = () => {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(...PDFC.ink); doc.text('Pliages', M, M + 5);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...PDFC.muted);
@@ -1763,6 +1808,7 @@ function pdfDetails(doc, head, tbl) {
     flowTable([['Rep.', 'Larg.', 'Initiale', 'Diff.', 'Finie']],
       r.strips.map(t => [t.rep, fmt(t.cov, 3), fmt(t.L, 3), t.off ? '' : diffTxt(t), t.off ? 'retirée' : t.pieces.length > 1 ? t.pieces.length + ' x ' + fmtF(t.pieces[0]) : fmtF(t.Lc)]), `${name} (suite)`);
     const sRows = panSides(i).map(sd => [`${sd.j + 1} ${sd.label}`.trim(), fmt(sd.len, 3), sd.pl || '-', sd.inRun || sd.shared ? 'inclus' : sd.pl ? fmt(sd.mlTot, 3) : '-']);
+    extraPli(i).forEach(x => { if (x.pl && x.len > 0) sRows.push([x.n > 1 ? `en plus ×${x.n}` : 'en plus', fmt(x.len, 3), x.pl, fmt(x.mlTot, 3)]); });
     if (room() < rowH * (sRows.length + 1) + 5) { newCol(); sub(`${name} : pliages`); }
     flowTable([['Côté', 'Long.', 'Pliage', 'ML tot.']], sRows, `${name} : pliages`);
     y += 4;
