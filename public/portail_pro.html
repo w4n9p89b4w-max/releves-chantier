@@ -5612,7 +5612,7 @@ function toleCalc(){
   // (sans perfo = 10 %) ; sinon surface × taux de perforation
   let platesTot=0; if(typeof tolePlates!=='undefined') tolePlates.forEach(p=>{ platesTot+=tolePlateSurface(p).total; });
   const fromPlates = platesTot>0 && Math.abs(platesTot-surface)<0.0015;
-  const perfSurf= fromPlates ? tolePlatesPerfTotal() : surface * perfPct;
+  const perfSurf= surface * perfPct;   // le taux saisi décide toujours (« Utiliser cette surface » y met le % global des panneaux)
   if(platesTot>0 && !toleCalc._inSum){ toleCalc._inSum=true; try{ renderTolePlates(); } finally { toleCalc._inSum=false; } }
   const borisH  = parseFloat(document.getElementById('t-boris-h').value)||0;
   const borisT  = parseFloat(document.getElementById('t-boris-t').value)||0;
