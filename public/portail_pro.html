@@ -623,6 +623,10 @@ body.embed .rc-only{display:inline-flex!important}
         <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px">
           <div style="font-size:13px;color:var(--gray-600)">Surface totale</div>
           <div style="font-family:var(--font-d);font-size:24px;font-weight:700;color:var(--blue)" id="tole-plates-total">— m²</div>
+          <div style="font-size:13px;color:var(--gray-600);margin-top:6px">Surface perforée <span style="font-size:11px;color:var(--gray-400)">(sans perfo = 10 %)</span></div>
+          <div style="font-family:var(--font-d);font-size:20px;font-weight:700;color:var(--blue)" id="tole-plates-perf-total">— m²</div>
+          <div style="font-size:13px;color:var(--gray-600);margin-top:6px">Pourcentage de perforation global <span style="font-size:11px;color:var(--gray-400)">(tous les panneaux)</span></div>
+          <div style="font-family:var(--font-d);font-size:20px;font-weight:700;color:var(--blue)" id="tole-plates-perf-pct">— %</div>
         </div>
         <button class="export-btn" style="width:100%;margin-top:12px" onclick="applyTolePlatesTotal()">Utiliser cette surface</button>
         <button class="import-btn" style="width:100%;margin-top:8px" onclick="exportTolePlatesDXF()">⬇ Exporter le dessin en DXF</button>
@@ -4966,18 +4970,25 @@ function renderTolePlates(){
   const pliSideBtn=(i,side,label,checked)=>`<label title="Pli ${label}" style="display:flex;flex-direction:column;align-items:center;gap:1px;font-size:9px;color:var(--gray-600);cursor:pointer">
     <input type="checkbox" ${checked?'checked':''} onchange="toggleTolePlatePliSide(${i},'${side}',this.checked)" style="width:auto;margin:0">${label[0]}
   </label>`;
-  list.innerHTML = '<div class="cat-col-hd" style="grid-template-columns:1fr 1fr 56px 140px 32px;padding:0 0 6px"><span>Largeur (mm)</span><span>Hauteur (mm)</span><span>Qté</span><span>Pli (H/B/G/D)</span><span></span></div>'
+  const G='grid-template-columns:1fr 1fr 56px 140px 100px 32px';
+  const perfCell=(p,i)=>{ const on=p.perf!==false, sp=tolePlatePerf(p);
+    return `<div style="display:flex;flex-direction:column;gap:2px;font-size:11px;line-height:1.2">
+      <label title="Décochez pour une tôle sans perforation (comptée à ${TOLE_PERF_SANS} %)" style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" ${on?'checked':''} onchange="toggleTolePlatePerf(${i},this.checked)" style="width:auto;margin:0">${on?'Perforée':'Sans perfo'}</label>
+      <span style="display:flex;align-items:center;gap:3px"><input type="number" min="0" max="100" step="0.5" value="${sp.pct}" ${on?'':'disabled'} oninput="updateTolePlatePct(${i},this.value)" title="Pourcentage de perforation de ce panneau" style="width:52px;padding:2px 4px;font-size:12px${on?'':';background:var(--gray-50)'}"> %</span>
+      <span id="tole-perf-m2-${i}" style="color:${on?'var(--blue)':'var(--amber)'};font-weight:600">${sp.surf.toFixed(3)} m²</span></div>`; };
+  list.innerHTML = `<div class="cat-col-hd" style="${G};padding:0 0 6px"><span>Largeur (mm)</span><span>Hauteur (mm)</span><span>Qté</span><span>Pli (H/B/G/D)</span><span>Surface perfo</span><span></span></div>`
     + tolePlates.map((p,i)=>p.shape?`
-    <div class="cat-item" style="grid-template-columns:1fr 1fr 56px 140px 32px">
+    <div class="cat-item" style="${G}">
       <input type="number" value="${p.w}" disabled title="Forme dessinée dans le Plan : modifiez-la dans le Plan" style="background:var(--gray-50)">
       <input type="number" value="${p.h}" disabled title="Forme dessinée dans le Plan : modifiez-la dans le Plan" style="background:var(--gray-50)">
       <input type="number" min="1" step="1" value="${p.n}" oninput="updateTolePlate(${i},'n',this.value)">
       <div style="font-size:11px;color:var(--gray-600);line-height:1.3">${tolePlateKindLabel(p)}${p.pliMl>0?'<br><span style="color:var(--amber)">pli '+p.pliMl.toFixed(2)+' ml</span>':''}</div>
+      ${perfCell(p,i)}
       <button class="cat-item-del" onclick="removeTolePlateRow(${i})" title="Supprimer">
         <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>`:`
-    <div class="cat-item" style="grid-template-columns:1fr 1fr 56px 140px 32px">
+    <div class="cat-item" style="${G}">
       <input type="number" min="1" step="1" value="${p.w}" oninput="updateTolePlate(${i},'w',this.value)">
       <input type="number" min="1" step="1" value="${p.h}" oninput="updateTolePlate(${i},'h',this.value)">
       <input type="number" min="1" step="1" value="${p.n}" oninput="updateTolePlate(${i},'n',this.value)">
@@ -4987,6 +4998,7 @@ function renderTolePlates(){
         ${pliSideBtn(i,'l','Gauche',p.pli.l)}
         ${pliSideBtn(i,'r','Droite',p.pli.r)}
       </div>
+      ${perfCell(p,i)}
       <button class="cat-item-del" onclick="removeTolePlateRow(${i})" title="Supprimer">
         <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
@@ -5009,6 +5021,31 @@ function updateTolePlate(i,field,val){
   updateTolePlatesSummary();
 }
 
+// Surface perforée de chaque dimension : surface à plat (sans les plis) × taux de perforation ;
+// une tôle SANS perforation est comptée à 10 %.
+const TOLE_PERF_SANS=10;
+function tolePerfTaux(){ const v=parseFloat(document.getElementById('t-perf')?.value); return isNaN(v)?13:v; }
+function tolePlatePerf(p){
+  const pct=p.perf===false?TOLE_PERF_SANS:(p.pct!=null && !isNaN(p.pct)?p.pct:TOLE_PERF_DEF);
+  return {pct, surf:Math.round(tolePlateSurface(p).base*pct/100*1000)/1000};
+}
+const TOLE_PERF_DEF=13;
+function updateTolePlatePct(i,v){
+  const n=parseFloat(String(v).replace(',','.')); tolePlates[i].pct=isNaN(n)?0:Math.max(0,Math.min(100,n));
+  const el=document.getElementById('tole-perf-m2-'+i); if(el) el.textContent=tolePlatePerf(tolePlates[i]).surf.toFixed(3)+' m²';
+  updateTolePlatesSummary(); toleCalc._inSum=true; try{ toleCalc(); } finally { toleCalc._inSum=false; }
+}
+// pourcentage global = surface perforée de tous les panneaux / surface à plat de tous les panneaux
+function tolePlatesPerfPct(){
+  let base=0; tolePlates.forEach(p=>{ if(p.w>0&&p.h>0) base+=tolePlateSurface(p).base; });
+  return base>0 ? Math.round(tolePlatesPerfTotal()/base*10000)/100 : 0;
+}
+function tolePlatesPerfTotal(){ return tolePlates.reduce((a,p)=>a+(p.w>0&&p.h>0?tolePlatePerf(p).surf:0),0); }
+function toggleTolePlatePerf(i,on){
+  tolePlates[i].perf=!!on;
+  renderTolePlates();
+  toleCalc();
+}
 function toggleTolePlatePliSide(i,side,checked){
   tolePlates[i].pli[side]=checked;
   updateTolePlatesSummary();
@@ -5239,12 +5276,18 @@ function updateTolePlatesSummary(){
     total+=s.total;
     const pliLbl=tolePliLabel(p.pli);
     const pliTxt=pliLbl?` <span style="color:var(--amber)">+pli ${pliLbl}</span>`:'';
-    return `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;color:var(--gray-600)"><span>${p.shape?tolePlateKindLabel(p)+(p.shape.kind==='circle'?'':' ('+p.w+'×'+p.h+' mm)'):p.w+'×'+p.h+' mm'} ×${p.n}${p.shape&&p.pliMl>0?' <span style="color:var(--amber)">+pli '+p.pliMl.toFixed(2)+' ml</span>':pliTxt}</span><span>${s.total>0?s.total.toFixed(3)+' m²':'—'}</span></div>`;
+    const sp=tolePlatePerf(p);
+    return `<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;color:var(--gray-600)"><span>${p.shape?tolePlateKindLabel(p)+(p.shape.kind==='circle'?'':' ('+p.w+'×'+p.h+' mm)'):p.w+'×'+p.h+' mm'} ×${p.n}${p.shape&&p.pliMl>0?' <span style="color:var(--amber)">+pli '+p.pliMl.toFixed(2)+' ml</span>':pliTxt}<br><span style="color:${p.perf===false?'var(--amber)':'var(--blue)'}">perfo ${sp.pct} %${p.perf===false?' (sans perfo)':''} : ${sp.surf.toFixed(3)} m²</span></span><span>${s.total>0?s.total.toFixed(3)+' m²':'—'}</span></div>`;
   }).join('');
+  const perfTotal=tolePlatesPerfTotal();
   const summaryEl=document.getElementById('tole-plates-summary');
   if(summaryEl) summaryEl.innerHTML = rowsHtml || '<span style="color:var(--gray-400);font-size:12px">Aucune dimension</span>';
   const totalEl=document.getElementById('tole-plates-total');
   if(totalEl) totalEl.textContent = total>0 ? total.toFixed(3)+' m²' : '— m²';
+  const pEl=document.getElementById('tole-plates-perf-total');
+  if(pEl) pEl.textContent = perfTotal>0 ? perfTotal.toFixed(3)+' m²' : '— m²';
+  const gEl=document.getElementById('tole-plates-perf-pct');
+  if(gEl) gEl.textContent = perfTotal>0 ? String(tolePlatesPerfPct()).replace('.',',')+' %' : '— %';
   drawTolePlatesPreview();
 }
 
@@ -5253,6 +5296,7 @@ function applyTolePlatesTotal(){
   tolePlates.forEach(p=>{ total += tolePlateSurface(p).total; });
   if(total<=0){ alert('Ajoutez au moins une dimension de plaque valide.'); return; }
   document.getElementById('t-surface').value = total.toFixed(3);
+  const tp=document.getElementById('t-perf'); if(tp && tolePlatesPerfTotal()>0) tp.value=tolePlatesPerfPct();
   toleCalc();
 }
 
@@ -5376,9 +5420,11 @@ async function toleReportImage(title){
   let ry = top;
   if(D.plateRows.length){
     h2('Détail des plaques', RX, ry, RW); ry += 22;
-    const cols = [['Largeur',0,'left'],['Hauteur',70,'left'],['Qté',165,'right'],['Pli',175,'left'],['Surface',RW,'right']];
+    // lignes : largeur, hauteur, qté, pli, [perforation], surface (la colonne perforation n'existe que dans les versions récentes)
+    const cols = [['Largeur',0,'left'],['Hauteur',60,'left'],['Qté',140,'right'],['Pli',150,'left'],['Perfo',272,'right'],['Surface',RW,'right']];
     cols.forEach(([t,dx,al]) => txt(t.toUpperCase(), RX+dx, ry, 9, '#9aa0a6', '700', al)); ry += 16;
-    D.plateRows.forEach(r => { cols.forEach(([,dx,al], k) => txt(k===3 ? fit(r[k], 80, 11) : r[k], RX+dx, ry, 11, '#202124', '400', al)); ry += 17; });
+    D.plateRows.forEach(r => { const v = r.length >= 6 ? [r[0], r[1], r[2], r[3], String(r[4]).replace(/ · .*/, '').replace('sans perfo ', 'sans '), r[5]] : [r[0], r[1], r[2], r[3], '', r[4]];
+      cols.forEach(([,dx,al], k) => txt(k===3 ? fit(v[k], 60, 11) : k===4 ? fit(v[k], 70, 11) : v[k], RX+dx, ry, 11, '#202124', '400', al)); ry += 17; });
     c.strokeStyle = '#1a56db'; c.lineWidth = 2; c.beginPath(); c.moveTo(RX, ry-11); c.lineTo(RX+RW, ry-11); c.stroke(); c.lineWidth = 1;
     txt('Total', RX, ry+4, 11, '#202124', '700'); txt(D.plateTotal.toFixed(3) + ' m²', RX+RW, ry+4, 11, '#202124', '700', 'right'); ry += 26;
   }
@@ -5455,7 +5501,8 @@ function tolePageReportHTML(opts={}){
   const plates = tolePlates.filter(p=>p.w>0 && p.h>0);
   const plateRows = plates.map(p=>{
     const s=tolePlateSurface(p);
-    return [p.w+' mm', p.h+' mm', p.n, p.shape?(tolePlateKindLabel(p)+(p.pliMl>0?' · pli '+p.pliMl.toFixed(2)+' ml':'')):(tolePliLabel(p.pli)||'—'), s.total.toFixed(3)+' m²'];
+    const sp=tolePlatePerf(p);
+    return [p.w+' mm', p.h+' mm', p.n, p.shape?(tolePlateKindLabel(p)+(p.pliMl>0?' · pli '+p.pliMl.toFixed(2)+' ml':'')):(tolePliLabel(p.pli)||'—'), (p.perf===false?'sans perfo ':'')+sp.pct+' % · '+sp.surf.toFixed(3)+' m²', s.total.toFixed(3)+' m²'];
   });
   const plateTotal = plates.reduce((sum,p)=>sum+tolePlateSurface(p).total,0);
 
@@ -5545,7 +5592,7 @@ ${kpiGroups.length?`<div class="kpi-bar2">${kpiHtml}</div>`:''}
     ${svgMarkup?`<h2>Aperçu</h2><div class="apercu-full">${svgMarkup}</div>`:''}
   </div>
   <div class="apercu-right">
-    ${plateRows.length?`<h2>Détail des plaques</h2><table class="apercu-recap"><thead><tr><th>Largeur</th><th>Hauteur</th><th class="r">Qté</th><th>Pli</th><th class="r">Surface</th></tr></thead><tbody>${plateRowsHtml}</tbody><tfoot><tr><td colspan="4">Total</td><td class="r">${plateTotal.toFixed(3)} m²</td></tr></tfoot></table>`:''}
+    ${plateRows.length?`<h2>Détail des plaques</h2><table class="apercu-recap"><thead><tr><th>Largeur</th><th>Hauteur</th><th class="r">Qté</th><th>Pli</th><th class="r">Surface perfo</th><th class="r">Surface</th></tr></thead><tbody>${plateRowsHtml}</tbody><tfoot><tr><td colspan="4">Total</td><td class="r">${String(tolePlatesPerfPct()).replace('.',',')} % · ${tolePlatesPerfTotal().toFixed(3)} m²</td><td class="r">${plateTotal.toFixed(3)} m²</td></tr></tfoot></table>`:''}
     <h2>Récapitulatif</h2>
     <div class="price-box"><table><tbody>
     ${calcRowsHtml}
@@ -5561,7 +5608,12 @@ ${kpiGroups.length?`<div class="kpi-bar2">${kpiHtml}</div>`:''}
 function toleCalc(){
   const surface = parseFloat(document.getElementById('t-surface').value)||0;
   const perfPct = (parseFloat(document.getElementById('t-perf').value)||0)/100;
-  const perfSurf= surface * perfPct;
+  // surface venant des dimensions (bouton « Utiliser cette surface ») : surface perforée de chaque dimension
+  // (sans perfo = 10 %) ; sinon surface × taux de perforation
+  let platesTot=0; if(typeof tolePlates!=='undefined') tolePlates.forEach(p=>{ platesTot+=tolePlateSurface(p).total; });
+  const fromPlates = platesTot>0 && Math.abs(platesTot-surface)<0.0015;
+  const perfSurf= fromPlates ? tolePlatesPerfTotal() : surface * perfPct;
+  if(platesTot>0 && !toleCalc._inSum){ toleCalc._inSum=true; try{ renderTolePlates(); } finally { toleCalc._inSum=false; } }
   const borisH  = parseFloat(document.getElementById('t-boris-h').value)||0;
   const borisT  = parseFloat(document.getElementById('t-boris-t').value)||0;
   const vincH   = parseFloat(document.getElementById('t-vinc-h').value)||0;
