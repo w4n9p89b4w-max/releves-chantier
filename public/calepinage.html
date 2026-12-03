@@ -189,7 +189,7 @@ body.embed > header, body.embed #resetEx{display:none}
       <h2>Tôle et découpe (tous les pans)</h2>
       <div class="f" id="globForm">
         <label class="full">Type de tôle<select id="g_toleType">
-          <option value="Coverib">Coverib</option><option value="Ondulit">Ondulit</option></select></label>
+          <option value="Coverib">Coverib</option><option value="Ondulit">Ondulit</option><option value="Standard">Standard (1 m utile)</option></select></label>
         <p class="hint" id="toleInfo"></p>
         <label class="full">Arrondi longueur<select id="g_arrondi" data-g="arrondi">
           <option value="0.001">au mm (le plus proche)</option><option value="0.01">au cm sup.</option><option value="0.05">aux 5 cm sup.</option><option value="0.1">aux 10 cm sup.</option><option value="biais">au cm sup., biais : +7 cm et 5 cm sup.</option></select></label>
@@ -448,7 +448,7 @@ function simplifyPan(p) {
 if (!P.settings.mergeV) { P.settings.mergeV = 1; P.pans.forEach(simplifyPan); }
 if (!P.settings.triMid) { P.settings.triMid = 1; P.pans.forEach(p => { if (p.mode === 'draw' && p.w && p.w.length === 3 && (p.depart || 'g') === 'g') p.depart = 'm'; }); } // lignes pointillées (construction) : [[x,y],[x,y]]
 // types de tôle : largeur utile (u) et largeur fournie (f), en m
-const TOLES = { Coverib: { u: 0.773, f: 0.850 }, Ondulit: { u: 0.785, f: 0.900 } };
+const TOLES = { Coverib: { u: 0.773, f: 0.850 }, Ondulit: { u: 0.785, f: 0.900 }, Standard: { u: 1.000, f: 1.000 } }; // Standard : 1 m utile
 if (!TOLES[P.settings.toleType]) P.settings.toleType = Math.abs(num(P.settings.largeur) - 0.785) < 1e-6 ? 'Ondulit' : 'Coverib';
 P.settings.largeur = TOLES[P.settings.toleType].u;
 const tole = () => TOLES[P.settings.toleType] || TOLES.Coverib;
