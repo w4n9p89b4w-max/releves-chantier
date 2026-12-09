@@ -8448,7 +8448,7 @@ function dwSnapSegs(excl){
   const skip=id=>excl!=null && excl>=0 && id===excl;
   d.tubes.forEach(t=>{
     if(skip(t.id) || dwTubeLen(t)<1e-6) return;
-    if(excl===-1){ const F=dwTubeOuterFaces(t); F.forEach(f=>segs.push(F.length===1?f.concat([t.th||0]):f)); return; }   // Mesure : extérieur des tubes seulement (tout le tube du bord accroche sa face extérieure)
+    if(excl===-1){ const q=dwTubeGeom(t,d.tubes).pts; for(let k=0;k<q.length;k++){ const a=q[k], b=q[(k+1)%q.length]; segs.push([a.x,a.y,b.x,b.y]); } return; }   // Mesure : n'importe quelle face du tube (extérieure, intérieure, bouts)
     segs.push([t.x1,t.y1,t.x2,t.y2]);                                       // axe du tube
     const q=dwTubeGeom(t,d.tubes).pts;
     for(let k=0;k<q.length;k++){ const a=q[k], b=q[(k+1)%q.length]; segs.push([a.x,a.y,b.x,b.y]); }   // faces
@@ -8522,6 +8522,10 @@ function dwSnapPoints(excl){
       const F=dwTubeOuterFaces(t), inner=F.length>1, n0=pts.length;
       F.forEach(f=>{ add(f[0],f[1],'end'); add(f[2],f[3],'end'); add((f[0]+f[2])/2,(f[1]+f[3])/2,'mid'); });
       if(inner) for(let k=n0;k<pts.length;k++) pts[k].inner=true;
+      // + coins et milieux des autres faces (faces intérieures, bouts) : on peut mesurer n'importe où sur le tube
+      const q=dwTubeGeom(t,d.tubes).pts, n1=pts.length;
+      for(let k=0;k<q.length;k++){ const a=q[k], b=q[(k+1)%q.length]; add(a.x,a.y,'end'); add((a.x+b.x)/2,(a.y+b.y)/2,'mid'); }
+      for(let k=n1;k<pts.length;k++) pts[k].inner=true;     // pas de repère d'alignement depuis ces points
       return;
     }
     add(t.x1,t.y1,'end'); add(t.x2,t.y2,'end');
@@ -8889,7 +8893,17 @@ function dwApplyGroupMove(dm,g,mv,delta){
    la limite (une extrémité de chaque côté) reste tel quel et est signalé, sauf :
    · si c'est le trait mesuré lui-même (les 2 points de la cote sont sur lui) : on change alors sa longueur ;
    · ou si la case « Mesure : étirer les tubes » est cochée (étirement complet du dessin). */
+/* Étape ③ (tubes posés) : une cote changée déplace les tubes ; le relevé (t.r, dm.r) suit du même
+   déplacement, pour que la nouvelle mesure reste quand on revient au relevé puis aux tubes. */
 function dwSetDimValue(id,value){
+  const d=window._dw;
+  const snapT=d.tubes.map(t=>[t,t.x1,t.y1,t.x2,t.y2]), snapD=(d.dims||[]).map(o=>[o,o.x1,o.y1,o.x2,o.y2]);
+  dwSetDimValue0(id,value);
+  const R=v=>Math.round(v*100)/100;
+  snapT.forEach(([t,x1,y1,x2,y2])=>{ if(!t.r) return; t.r.x1=R(t.r.x1+t.x1-x1); t.r.y1=R(t.r.y1+t.y1-y1); t.r.x2=R(t.r.x2+t.x2-x2); t.r.y2=R(t.r.y2+t.y2-y2); });
+  snapD.forEach(([o,x1,y1,x2,y2])=>{ if(!o.r) return; o.r.x1=R(o.r.x1+o.x1-x1); o.r.y1=R(o.r.y1+o.y1-y1); o.r.x2=R(o.r.x2+o.x2-x2); o.r.y2=R(o.r.y2+o.y2-y2); });
+}
+function dwSetDimValue0(id,value){
   const d=window._dw, dm=d.dims.find(x=>x.id===id);
   if(!dm || !(value>0)) return;
   const g=dwDimGeom(dm,1); if(!g) return;
