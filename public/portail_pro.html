@@ -8028,8 +8028,11 @@ function dwApplyTubes(){
       const t=chain[0], L=Math.hypot(t.x2-t.x1,t.y2-t.y1);
       if(L>1e-6 && t.th>0){
         const n={x:-(t.y2-t.y1)/L, y:(t.x2-t.x1)/L}, C={x:(bx0+bx1)/2, y:(by0+by1)/2};
-        const side=((t.x1+t.x2)/2-C.x)*n.x+((t.y1+t.y2)/2-C.y)*n.y, span=Math.max(bx1-bx0,by1-by0);
-        if(Math.abs(side)>span*0.25){
+        const side=((t.x1+t.x2)/2-C.x)*n.x+((t.y1+t.y2)/2-C.y)*n.y;
+        // « sur le bord » = trait presque sur le contour du relevé (ex. traverse basse remontée de 5 cm) ;
+        // un poteau / une traverse intermédiaire, même proche du bord, reste centré sur son trait
+        const half=Math.abs(n.x)*(bx1-bx0)/2+Math.abs(n.y)*(by1-by0)/2;
+        if(Math.abs(side)>=half-3*t.th){
           const k=-Math.sign(side)*t.th/2, R2=v=>Math.round(v*100)/100;
           t.x1=R2(t.x1+n.x*k); t.y1=R2(t.y1+n.y*k); t.x2=R2(t.x2+n.x*k); t.y2=R2(t.y2+n.y*k); t.sig=dwTubeSig(t);
         }
@@ -8448,7 +8451,7 @@ function dwSnapSegs(excl){
   const skip=id=>excl!=null && excl>=0 && id===excl;
   d.tubes.forEach(t=>{
     if(skip(t.id) || dwTubeLen(t)<1e-6) return;
-    if(excl===-1){ const q=dwTubeGeom(t,d.tubes).pts; for(let k=0;k<q.length;k++){ const a=q[k], b=q[(k+1)%q.length]; segs.push([a.x,a.y,b.x,b.y]); } return; }   // Mesure : n'importe quelle face du tube (extérieure, intérieure, bouts)
+    if(excl===-1){ const q=dwTubeGeom(t,d.tubes).pts; for(let k=0;k<q.length;k++){ const a=q[k], b=q[(k+1)%q.length]; segs.push([a.x,a.y,b.x,b.y]); } segs.push([t.x1,t.y1,t.x2,t.y2]); return; }   // + l'axe (milieu du tube)   // Mesure : n'importe quelle face du tube (extérieure, intérieure, bouts)
     segs.push([t.x1,t.y1,t.x2,t.y2]);                                       // axe du tube
     const q=dwTubeGeom(t,d.tubes).pts;
     for(let k=0;k<q.length;k++){ const a=q[k], b=q[(k+1)%q.length]; segs.push([a.x,a.y,b.x,b.y]); }   // faces
@@ -8525,6 +8528,7 @@ function dwSnapPoints(excl){
       // + coins et milieux des autres faces (faces intérieures, bouts) : on peut mesurer n'importe où sur le tube
       const q=dwTubeGeom(t,d.tubes).pts, n1=pts.length;
       for(let k=0;k<q.length;k++){ const a=q[k], b=q[(k+1)%q.length]; add(a.x,a.y,'end'); add((a.x+b.x)/2,(a.y+b.y)/2,'mid'); }
+      add(t.x1,t.y1,'end'); add(t.x2,t.y2,'end'); add((t.x1+t.x2)/2,(t.y1+t.y2)/2,'mid');   // axe du tube
       for(let k=n1;k<pts.length;k++) pts[k].inner=true;     // pas de repère d'alignement depuis ces points
       return;
     }
