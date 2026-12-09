@@ -379,6 +379,11 @@ textarea.notes{min-height:200px;font-size:17px;line-height:1.55;resize:vertical}
 .hcard .flag{font-size:12px}
 .hcard .rels{margin-top:2px}
 .hfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px;margin-top:6px}
+.verinfo{display:block;font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.5}
+.verinfo .vtag{font-weight:700;color:var(--ink)}
+.verinfo .vok{color:var(--ok);font-weight:600}
+.verinfo .btn{margin-left:4px}
+.hfoot .hver{flex-basis:100%;order:9;margin-top:2px}
 .hfoot .syncbox{margin-right:auto;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px}
 .welcome h2{color:var(--ink);font-size:34px;margin-bottom:8px}
 .endzone{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:13px}
@@ -505,6 +510,7 @@ textarea.notes{min-height:200px;font-size:17px;line-height:1.55;resize:vertical}
         <label class="btn sm filebtn" id="restoreLbl">Restaurer<input id="importFile" type="file" accept="application/json,.json"></label>
       </div>
       <span id="storeInfo">Données enregistrées sur cet appareil.</span>
+      <span class="verinfo"></span>
     </div>
     </div>
     <div class="pane" id="clientPane" hidden></div>
@@ -825,6 +831,33 @@ async function loadRemote(keepCur){
 }
 window.addEventListener('focus', () => { if(SYNC.role==='viewer' && SYNC.token && Date.now()-SYNC.last > 20000) loadRemote(true); });
 setInterval(() => { if(SYNC.role==='viewer' && SYNC.token && !document.hidden) loadRemote(true); }, 60000);
+/* ---------- Version de l'appli ----------
+   À CHAQUE MISE À JOUR : changer APP_V (= numéro releves-vNN de sw.js), APP_DATE et APP_NOTE (ce qui a changé, en clair).
+   L'accueil (et le bas de la liste sur téléphone) affiche la version en cours ; s'il en existe une plus récente sur le serveur
+   (numéro lu dans sw.js), un bouton « Mettre à jour » recharge l'appli. */
+const APP_V = 88, APP_DATE = '09/12/2026', APP_NOTE = 'Numéro de version affiché sur l’accueil';
+let APP_LATEST = APP_V;
+function showVersion(){
+  const up = APP_LATEST > APP_V;
+  document.querySelectorAll('.verinfo').forEach(el => {
+    el.innerHTML = `<span class="vtag">Version ${APP_V}</span> du ${APP_DATE} · ${esc(APP_NOTE)} ` +
+      (up ? `<button class="btn sm primary" type="button" data-appupdate>Nouvelle version ${APP_LATEST} en ligne : mettre à jour</button>` : `<span class="vok">✓ à jour</span>`);
+  });
+}
+async function checkVersion(){
+  try{
+    const t = await (await fetch('sw.js?v=' + Date.now(), {cache:'no-store'})).text();
+    const n = +((t.match(/releves-v(\d+)/) || [])[1] || 0);
+    if(n) APP_LATEST = n;
+  }catch{}
+  showVersion();
+}
+document.addEventListener('click', async e => {
+  if(!e.target.closest('[data-appupdate]')) return;
+  try{ const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); }catch{}
+  try{ for(const k of await caches.keys()) await caches.delete(k); }catch{}
+  location.reload();
+});
 async function storeInfo(){
   if(SYNC.role==='viewer') return;
   try{
@@ -989,12 +1022,13 @@ function renderHome(m){
     <div class="hsec" id="homeSec"></div>
     <div class="hgrid" id="homeGrid"></div>
     <footer class="hfoot">
+      <span class="verinfo hver"></span>
       <span class="syncbox"><span class="syncdot hsyncdot"></span><span class="hsynctxt"></span></span>
       ${viewer ? '' : '<button class="btn sm" type="button" id="homeSave">Sauvegarder tout</button><button class="btn sm" type="button" id="homeRestore">Restaurer</button>'}
       <button class="btn sm" type="button" id="homeSettings">Réglages</button>
     </footer>
   </div>`;
-  homeCards(); Sync.refreshStatus();
+  homeCards(); Sync.refreshStatus(); showVersion();
   m.onclick = e => {
     const a = e.target.closest('.rel');
     if(a){ const c = byId(a.closest('[data-open]').dataset.open); if(c && a.getAttribute('aria-disabled')!=='true') noteRelance(c, a.dataset.rel); return; }
@@ -2900,6 +2934,8 @@ async function seed(){
 window.addEventListener('pagehide', () => { saveSheet(); });
 document.addEventListener('visibilitychange', () => { if(document.hidden) saveSheet(); });
 if('serviceWorker' in navigator && location.protocol==='https:' && !inFrame) navigator.serviceWorker.register('sw.js').catch(()=>{});
+checkVersion(); setInterval(checkVersion, 15*60*1000);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) checkVersion(); });
 load();
 })();
 </script>
