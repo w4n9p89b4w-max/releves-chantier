@@ -99,7 +99,8 @@ input.cell{font-size:13px;padding:3px 6px;min-width:130px}
 select.cell{font-size:13px;padding:3px 6px;min-width:150px}
 select.cell.difb{min-width:0;width:auto;font-family:var(--mono)}
 input.cell.toff{min-width:0;width:auto;margin:0}
-input.cell.xlen,input.cell.xn{min-width:0;width:80px;text-align:right}
+input.cell.xlen,input.cell.xn,input.cell.un{min-width:0;width:80px;text-align:right}
+input.cell.unm{min-width:0;width:200px}
 tr.off td{opacity:.45;text-decoration:line-through}tr.off td:first-child{text-decoration:none}
 .tchk{display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
 td.pli-img{display:flex;align-items:center;justify-content:flex-end;gap:8px}
@@ -883,6 +884,15 @@ function panTablesHtml(i, letter, off) {
     sd += `</tbody></table>`;
   }
   sd += `<div class="row"><button class="xadd" data-pan="${i}">+ Ajouter un pliage</button></div>`;
+  // fournitures comptées à l'unité (closoirs, embouts, plaques éclairantes…)
+  sd += `<h3 class="sub" style="margin-top:12px">Fournitures à l'unité (en plus)</h3>`;
+  const us = unitItems(i);
+  if (us.length) {
+    sd += `<table><thead><tr><th>Article</th><th>Nombre (u)</th><th></th></tr></thead><tbody>`;
+    us.forEach(u => sd += `<tr><td><input class="cell unm" data-pan="${i}" data-u="${u.k}" list="uniNames" value="${esc(u.nm)}" placeholder="ex. Closoir"></td><td><input class="cell un" data-pan="${i}" data-u="${u.k}" value="${u.n}" inputmode="numeric"></td><td><button class="udel" data-pan="${i}" data-u="${u.k}" title="Retirer cet article">×</button></td></tr>`);
+    sd += `</tbody></table>`;
+  }
+  sd += `<div class="row"><button class="uadd" data-pan="${i}">+ Ajouter un article à l'unité</button></div>`;
   return `<div class="pan-tables"><div class="tbl">${tb}</tbody></table></div><div class="tbl"><h3 class="sub">Côtés et pliages</h3>${sd}</div></div>`;
 }
 function renderCal() {
@@ -985,6 +995,23 @@ $('#allPans').addEventListener('change', e => {
   if (el.classList.contains('xpl')) x.pl = v.trim();
   else if (el.classList.contains('xlen')) { const r = evalExpr(v); x.len = isFinite(r) && r > 0 ? r : num(v); }
   else x.n = Math.max(1, Math.round(num(v) || 1));
+  update();
+});
+// fournitures à l'unité : ajouter, modifier, retirer
+$('#allPans').addEventListener('click', e => {
+  const b = e.target.closest('.uadd,.udel'); if (!b) return;
+  const p = P.pans[+b.dataset.pan]; if (!p) return;
+  hist(); p.uniExtra = p.uniExtra || [];
+  if (b.classList.contains('uadd')) p.uniExtra.push({ nm: '', n: 1 }); else p.uniExtra.splice(+b.dataset.u, 1);
+  update();
+  if (b.classList.contains('uadd')) { const el = document.querySelectorAll(`.unm[data-pan="${b.dataset.pan}"]`); if (el.length) el[el.length - 1].focus(); }
+});
+$('#allPans').addEventListener('change', e => {
+  const el = e.target; if (!el.matches('.unm,.un')) return;
+  const p = P.pans[+el.dataset.pan], u = p && p.uniExtra && p.uniExtra[+el.dataset.u]; if (!u) return;
+  hist();
+  if (el.classList.contains('unm')) u.nm = el.value.trim();
+  else { const r = evalExpr(el.value); u.n = Math.max(0, Math.round(isFinite(r) ? r : num(el.value) || 0)); }
   update();
 });
 $('#allPans').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('cell')) e.target.blur(); });
@@ -1202,6 +1229,23 @@ function extraPli(i) {
     return { k, pl: x.pl || '', len, n, pieces: pp.pieces * n, rec: pp.rec * n, mlTot: (len + pp.rec) * n };
   });
 }
+// fournitures à l'unité d'un pan : { nm, n }
+function unitItems(i) {
+  const p = P.pans[i]; if (!p || !p.uniExtra) return [];
+  return p.uniExtra.map((u, k) => ({ k, nm: u.nm || '', n: Math.max(0, Math.round(num(u.n) || 0)) }));
+}
+// total par article, tous pans confondus
+function unitList() {
+  const m = new Map();
+  P.pans.forEach((_, i) => { if (ALL[i] && ALL[i].err) return; unitItems(i).forEach(u => { if (u.nm && u.n > 0) m.set(u.nm, (m.get(u.nm) || 0) + u.n); }); });
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'fr', { numeric: true }));
+}
+function uniDatalist() {
+  const s = new Set(['Closoir', 'Embout de faîtière', 'Plaque éclairante', 'Chatière', 'Rivets', 'Mastic']);
+  P.pans.forEach(p => (p.uniExtra || []).forEach(u => u.nm && s.add(u.nm)));
+  let d = document.getElementById('uniNames'); if (!d) { d = document.createElement('datalist'); d.id = 'uniNames'; document.body.appendChild(d); }
+  d.innerHTML = [...s].map(x => `<option value="${esc(x)}">`).join('');
+}
 // lignes continues : côtés alignés, bout à bout, avec le même pliage (ex. une rive coupée par des pans collés) = une seule ligne
 let RUNS = null;
 function computeRuns() {
@@ -1303,7 +1347,10 @@ function renderOrder() {
   L.forEach(([l, n]) => { q += n; ml += l * n; h += `<tr><td>${l}</td><td>${n}</td><td>${fmt(l * n, 3)}</td><td>${fmt(l * n * T.u)}</td><td>${fmt(l * n * T.f)}</td></tr>`; });
   h += `</tbody><tfoot><tr><td>Total</td><td>${q}</td><td>${fmt(ml, 3)}</td><td>${fmt(ml * T.u)}</td><td>${fmt(ml * T.f)}</td></tr></tfoot></table>`;
   h += `<p class="calc" style="margin-top:10px">Vis : <b>${visCount(ml * T.u)}</b> (${fmt(ml * T.u)} m² utiles × ${num(P.settings.visM2)} vis/m²)</p>`;
+  const U = unitList();
+  if (U.length) h += `<h3 class="sub" style="margin-top:12px">Fournitures à l'unité</h3><table><thead><tr><th>Article</th><th>Quantité (u)</th></tr></thead><tbody>${U.map(([nm, n]) => `<tr><td>${esc(nm)}</td><td><b>${n}</b></td></tr>`).join('')}</tbody></table>`;
   $('#order').innerHTML = h;
+  uniDatalist();
 }
 
 /* ---------- fiche chantier et images des profils de pliage ---------- */
@@ -1547,6 +1594,7 @@ function csv() {
   { const su = ALL.reduce((s, r) => s + (r && !r.err ? r.surfU : 0), 0); rows.push(['Vis', visCount(su), `${fmt(su)} m² utiles × ${num(P.settings.visM2)} vis/m²`]); }
   rows.push([]); rows.push(['Pliages', 'Longueur côtés (m)', 'Recouvrements (m)', 'ML total', `Pièces de ${fmt(num(P.settings.plLen) || 3)} m`]);
   pliageList().forEach(([t, o]) => rows.push([t, fmt(o.ml, 3), fmt(o.rec, 3), fmt(o.tot, 3), o.pieces]));
+  { const U = unitList(); if (U.length) { rows.push([]); rows.push(['Fournitures à l\'unité', 'Quantité (u)']); U.forEach(([nm, n]) => rows.push([nm, n])); } }
   rows.push([]); rows.push(['Pan', 'Côté', 'Type', 'Longueur (m)', 'Pliage', 'Pièces', 'Recouvrement (m)', 'ML total']);
   P.pans.forEach((p, i) => panSides(i).forEach(s => rows.push([p.name, s.j + 1, s.label, fmt(s.len, 3), s.pl, s.pieces, fmt(s.rec, 3), fmt(s.mlTot, 3)])));
   return '﻿' + rows.map(r => r.map(c => String(c).replace(/^(-?\d+)\.(\d+)$/, '$1,$2')).join(';')).join('\r\n');
@@ -1674,6 +1722,7 @@ async function exportPdf(mode) {
     const tRows = r.strips.map(t => [t.rep, fmt(t.cov, 3), fmt(t.L, 3), t.off ? '' : diffTxt(t), t.off ? 'retirée' : fmtF(t.Lc), t.off ? '0' : t.pieces.length > 1 ? t.pieces.length + ' x ' + fmtF(t.pieces[0]) : '1']);
     const sRows = panSides(i).map(s => s.inRun || s.shared ? [s.j + 1, s.label, fmt(s.len, 3), s.pl || '-', 'inclus', '-', '-'] : [s.j + 1, s.label, fmt(s.len, 3), s.pl || '-', s.pieces || '-', s.pl ? fmt(s.rec, 3) : '-', s.pl ? fmt(s.mlTot, 3) : '-']);
     extraPli(i).forEach(x => { if (x.pl && x.len > 0) sRows.push(['+', x.n > 1 ? `en plus ×${x.n}` : 'en plus', fmt(x.len, 3), x.pl, x.pieces, fmt(x.rec, 3), fmt(x.mlTot, 3)]); });
+    unitItems(i).forEach(u => { if (u.nm && u.n > 0) sRows.push(['+', 'à l\'unité', '-', u.nm, '-', '-', `${u.n} u`]); });
     const tHead = [['Repère', 'Largeur', 'Long. initiale', 'Différence', 'Long. finie', 'Pièces']];
     let fs = 8, pad = 1.1, rowH, capL, rest;
     for (; fs >= 5.5; fs -= 0.5) {
@@ -1796,7 +1845,7 @@ function pdfDetails(doc, head, tbl) {
     const nb = r.strips.reduce((a, t) => a + t.pieces.length, 0), ml = r.strips.reduce((a, t) => a + t.pieces.reduce((u, l) => u + l, 0), 0);
     // hauteur du dessin selon la forme ; on garde la place pour au moins une partie du tableau
     // le dessin prend la place qui reste dans la colonne une fois les 2 tableaux du pan comptés
-    const nS = panSides(i).length, tabH = 9 + 3 + rowH * (r.strips.length + 1) + 3 + rowH * (nS + 1) + 4;
+    const nS = panSides(i).length + extraPli(i).length + unitItems(i).length, tabH = 9 + 3 + rowH * (r.strips.length + 1) + 3 + rowH * (nS + 1) + 4;
     const dh = Math.min(cols <= 2 ? 95 : 75, (cw - 11) * r.ymax / Math.max(r.xmax, 0.1) + 11, Math.max(30, (yMax - top) - tabH));
     if (room() < 9 + dh + 3 + rowH * 4 && y > top) newCol();
     doc.setFont('helvetica', 'bold'); doc.setFontSize(cols <= 2 ? 11 : 9.5); doc.setTextColor(...PDFC.acc); doc.text(name, X(), y + 3.5);
@@ -1809,6 +1858,7 @@ function pdfDetails(doc, head, tbl) {
       r.strips.map(t => [t.rep, fmt(t.cov, 3), fmt(t.L, 3), t.off ? '' : diffTxt(t), t.off ? 'retirée' : t.pieces.length > 1 ? t.pieces.length + ' x ' + fmtF(t.pieces[0]) : fmtF(t.Lc)]), `${name} (suite)`);
     const sRows = panSides(i).map(sd => [`${sd.j + 1} ${sd.label}`.trim(), fmt(sd.len, 3), sd.pl || '-', sd.inRun || sd.shared ? 'inclus' : sd.pl ? fmt(sd.mlTot, 3) : '-']);
     extraPli(i).forEach(x => { if (x.pl && x.len > 0) sRows.push([x.n > 1 ? `en plus ×${x.n}` : 'en plus', fmt(x.len, 3), x.pl, fmt(x.mlTot, 3)]); });
+    unitItems(i).forEach(u => { if (u.nm && u.n > 0) sRows.push(['à l\'unité', '-', u.nm, `${u.n} u`]); });
     if (room() < rowH * (sRows.length + 1) + 5) { newCol(); sub(`${name} : pliages`); }
     flowTable([['Côté', 'Long.', 'Pliage', 'ML tot.']], sRows, `${name} : pliages`);
     y += 4;
@@ -1829,7 +1879,8 @@ function pdfFiche(doc, today, pliImgs) {
   const PL = pliageList(), nT = groups.length <= 3 ? Math.max(1, ...groups.map(g => g.length)) : Math.ceil(groups.flat().length / 3);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
   const cliH = 6 + CLI.reduce((s, [k, v]) => s + 4.8 * doc.splitTextToSize(`${k} : ${v}`, X1 - M - 5).length + 2.4, 0);
-  const Y1 = Y0 + Math.max(44, Math.min(100, Math.max(cliH, 23 + nT * 5.6, 19 + PL.length * 6.2)));
+  const UL = unitList(), nPL = PL.length + (UL.length ? UL.length + 1 : 0); // pliages (ml) puis fournitures à l'unité
+  const Y1 = Y0 + Math.max(44, Math.min(100, Math.max(cliH, 23 + nT * 5.6, 19 + nPL * 6.2)));
   doc.setDrawColor(...PDFC.ink); doc.setLineWidth(0.35);
   doc.rect(M, Y0, X3 - M, Y2 - Y0); doc.line(M, Y1, X3, Y1); doc.line(X1, Y0, X1, Y1); doc.line(X2, Y0, X2, Y2);
   const label = (txt, x, y, size = 8.5, bold = false, color = PDFC.ink) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor(...color); doc.text(txt, x, y, x > X3 - 10 ? { align: 'right' } : undefined); };
@@ -1860,12 +1911,16 @@ function pdfFiche(doc, today, pliImgs) {
   // pliages
   label(`Pliages ${info.pli || ''}`, X2 + 3, Y0 + 6, 12, true);
   label('Nombre de ML par pliage :', X2 + 3, Y0 + 12, 9, false, PDFC.muted);
-  const plh = Math.min(6.2, (Y1 - Y0 - 18) / Math.max(1, PL.length)), pfs = Math.min(12, plh / 0.42);
+  const plh = Math.min(6.2, (Y1 - Y0 - 18) / Math.max(1, nPL)), pfs = Math.min(12, plh / 0.42);
   PL.forEach(([t, o], k) => {
     const yy = Y0 + 18.5 + k * plh; label(`${t} :`, X2 + 3, yy, pfs);
     label(`${fmt(o.tot, 2)} ml`, X3 - 3, yy, pfs, true); // quantité alignée à droite, en gras
   });
-  if (!PL.length) label('aucun pliage choisi', X2 + 3, Y0 + 18, 9, false, PDFC.muted);
+  if (!PL.length && !UL.length) label('aucun pliage choisi', X2 + 3, Y0 + 18, 9, false, PDFC.muted);
+  if (UL.length) { // fournitures à l'unité, sous les pliages
+    const y0 = Y0 + 18.5 + PL.length * plh; label('À l\'unité :', X2 + 3, y0, Math.min(9, pfs), false, PDFC.muted);
+    UL.forEach(([nm, n], k) => { const yy = y0 + (k + 1) * plh; label(`${nm} :`, X2 + 3, yy, pfs); label(`${n} u`, X3 - 3, yy, pfs, true); });
+  }
   // dessin de tous les pans
   label('Calepinage', M + 2.5, Y1 + 5, 8, true, PDFC.muted);
   pdfDrawAll(doc, ok, { x: M, y: Y1 + 7, w: X2 - M, h: Y2 - Y1 - 7, pad: 8 }); // sous l'encadré des vis
