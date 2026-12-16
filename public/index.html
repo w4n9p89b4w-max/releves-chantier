@@ -117,6 +117,12 @@ body.viewer .f input[readonly], body.viewer .f textarea[readonly], body.viewer .
 .item .last .lbl{color:var(--muted)}
 .flag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
 .flag.today{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
+.flag.rp{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}.flag.rp.du{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+.rappel{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:8px}
+.rappel.du{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 6%,transparent)}
+.rappel .rp-h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600;font-size:14px}
+.rappel .rp-f{display:flex;gap:8px;flex-wrap:wrap}.rappel .rp-f input{flex:1 1 140px;min-width:0}
+.rappel .rp-f input[type=date]{flex:0 1 170px}
 .rels{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:9px}
 .rel{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;border-radius:var(--r);border:1px solid var(--line);background:var(--surface);color:var(--ink);font-weight:600;font-size:14px;text-decoration:none}
 .rel svg{flex:none}
@@ -334,7 +340,7 @@ textarea.notes{min-height:200px;font-size:17px;line-height:1.55;resize:vertical}
 .homepg .hhead h2{font-size:clamp(28px,3.6vw,38px);line-height:1.05}
 .homepg .hhead .d{color:var(--muted);font-weight:500;margin-top:4px}.homepg .hhead .d::first-letter{text-transform:uppercase}
 .homepg .hhead .actions{display:flex;gap:8px;flex-wrap:wrap}
-.htiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.htiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}
 .htile{all:unset;box-sizing:border-box;cursor:pointer;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:2px;border-left:5px solid var(--line)}
 .htile .v{font:600 30px var(--f-num);line-height:1.1;color:var(--ink)}
 .htile .l{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.03em}
@@ -374,7 +380,7 @@ textarea.notes{min-height:200px;font-size:17px;line-height:1.55;resize:vertical}
 .homepg .hbrand{display:flex;align-items:center;gap:14px}
 .homepg .hbrand svg{width:52px;height:52px;flex:none}
 .homepg .search{margin:0}
-.htile.st-auj{border-left-color:var(--ok)}
+.htile.st-auj{border-left-color:var(--ok)}.htile.st-rappel{border-left-color:var(--accent)}
 .hcard.late{border-color:color-mix(in srgb,var(--danger) 35%,var(--line))}
 .hcard .flag{font-size:12px}
 .hcard .rels{margin-top:2px}
@@ -686,7 +692,8 @@ const Sync = {
         if(m.kind==='suivi'){
           S.suivi[m.chantierId] = m.rel||[]; ns++;
           const c = byId(m.chantierId);
-          if(applyStatutBureau(c, m.statut)){ await DB.put('chantiers', c); if(S.cur?.id===c.id){ const sel=$('#f_statut'); if(sel) sel.value=c.statut; } }
+          const st = applyStatutBureau(c, m.statut), rp = applyRappelBureau(c, m.rappel);
+          if(st || rp){ await DB.put('chantiers', c); if(S.cur?.id===c.id){ const sel=$('#f_statut'); if(sel) sel.value=c.statut; renderRappel(); } }
           continue;
         }
         n++;
@@ -835,7 +842,7 @@ setInterval(() => { if(SYNC.role==='viewer' && SYNC.token && !document.hidden) l
    À CHAQUE MISE À JOUR : changer APP_V (= numéro releves-vNN de sw.js), APP_DATE et APP_NOTE (ce qui a changé, en clair).
    L'accueil (et le bas de la liste sur téléphone) affiche la version en cours ; s'il en existe une plus récente sur le serveur
    (numéro lu dans sw.js), un bouton « Mettre à jour » recharge l'appli. */
-const APP_V = 90, APP_DATE = '11/12/2026', APP_NOTE = 'Calepinage : fournitures à l’unité (closoirs, embouts, plaques éclairantes…)';
+const APP_V = 91, APP_DATE = '16/12/2026', APP_NOTE = 'Rappel à une date dans le contact client (tuile « Rappels du jour »)';
 let APP_LATEST = APP_V;
 function showVersion(){
   const up = APP_LATEST > APP_V;
@@ -886,7 +893,14 @@ const actif = c => !c.exemple && c.statut !== 'signe' && c.statut !== 'perdu';
 const joursSans = c => Math.round((day0(Date.now()) - day0(lastContact(c))) / DAY);
 const aRelancer = c => actif(c) && joursSans(c) >= DELAI_RELANCE;
 const relAuj = c => { const l = lastRel(c); return !!l && l.t >= day0(Date.now()); };
+/* Rappel à une date (fiche contact) : c.rappel = {d:'AAAA-MM-JJ', note, t} ; d vide = pas de rappel (t garde la date du changement) */
+const isoDay = (t=Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const rappelD = c => c?.rappel?.d || '';
+const rappelDu = c => !!rappelD(c) && rappelD(c) <= isoDay();
+const fmtRp = d => d.slice(8,10) + '/' + d.slice(5,7);
+const rpFlag = c => rappelD(c) ? `<span class="flag rp${rappelDu(c)?' du':''}" title="${esc(c.rappel.note||'')}">🔔 ${rappelDu(c) && rappelD(c) < isoDay() ? 'rappel en retard · ' : 'rappel '}${fmtRp(rappelD(c))}${c.rappel.note ? ' · '+esc(c.rappel.note.slice(0,30)) : ''}</span>` : '';
 const RGROUPS = [
+  {k:'rappel', t:'Rappels du jour', d:'date de rappel arrivée (ou dépassée)', cls:'hot', f:rappelDu},
   {k:'relancer', t:'À relancer', d:`aucun contact depuis ${DELAI_RELANCE} jours ou plus`, cls:'hot', f:aRelancer},
   {k:'devis', t:'Devis envoyés en attente', d:'pas encore signés', cls:'', f:c => !c.exemple && c.statut === 'devis'},
   {k:'auj', t:'Relancés aujourd’hui', d:'appel, message ou mail', cls:'good', f:relAuj}];
@@ -904,7 +918,7 @@ async function loadSuivi(){
       if(!SYNC.token) return;
       const r = await Sync.api('GET', '/suivi');
       S.suivi = Object.fromEntries(r.map(x=>[x.chantierId, x.rel||[]]));
-      for(const x of r) applyStatutBureau(byId(x.chantierId), x.statut);   // statut changé au bureau, pas encore repassé par la tablette
+      for(const x of r){ applyStatutBureau(byId(x.chantierId), x.statut); applyRappelBureau(byId(x.chantierId), x.rappel); }   // statut changé au bureau, pas encore repassé par la tablette
     }
     else S.suivi = Object.fromEntries((await DB.all('media')).filter(m=>m.kind==='suivi').map(m=>[m.chantierId, m.rel||[]]));
   }catch{}
@@ -914,6 +928,28 @@ async function loadSuivi(){
 function applyStatutBureau(c, st){
   if(!c || !st || !STATUTS[st.v] || st.t <= (c.statutT || 0)) return false;
   c.statut = st.v; c.statutT = st.t; return true;
+}
+function applyRappelBureau(c, r){
+  if(!c || !r || !Number.isFinite(r.t) || r.t <= (c.rappel?.t || 0)) return false;
+  c.rappel = {d: r.d || '', note: r.note || '', t: r.t}; return true;
+}
+async function setRappel(c, d, note){
+  const old = c.rappel, r = {d: d || '', note: d ? (note || '').trim() : '', t: Date.now()};
+  c.rappel = r; renderList(); renderRappel();
+  if(SYNC.role!=='viewer'){ touch(); toast(r.d ? `Rappel noté pour le ${fmtRp(r.d)}` : 'Rappel effacé'); return; }
+  try{ await Sync.api('POST', `/suivi/${encodeURIComponent(c.id)}/rappel`, r); toast(r.d ? `Rappel noté pour le ${fmtRp(r.d)} (la tablette sera mise à jour)` : 'Rappel effacé'); }
+  catch(e){ c.rappel = old; renderList(); renderRappel(); toast(navigator.onLine ? 'Rappel non enregistré : '+e.message : 'Rappel non enregistré : pas de connexion', 4000); }
+}
+function renderRappel(){
+  const box = $('#rappel'), c = S.cur; if(!box || !c) return;
+  const d = rappelD(c), du = rappelDu(c);
+  box.className = 'rappel' + (du ? ' du' : '');
+  box.innerHTML = `<div class="rp-h"><span>🔔 Rappel ${d ? (du ? (d < isoDay() ? '<span class="flag rp du">en retard</span>' : '<span class="flag rp du">aujourd’hui</span>') : 'le <span class="num">'+new Date(d+'T12:00').toLocaleDateString('fr-FR',{weekday:'long', day:'numeric', month:'long'})+'</span>') : 'à une date'}</span>${d ? '<button class="btn sm" type="button" id="rpDone">✓ Fait</button>' : ''}</div>
+    <div class="rp-f"><input type="date" id="rpD" aria-label="Date du rappel" value="${esc(d)}"><input type="text" id="rpN" maxlength="120" aria-label="Note du rappel" placeholder="Pourquoi ? ex. rappeler pour le devis" value="${esc(c.rappel?.note||'')}"></div>`;
+  $('#rpD').onchange = e => { const v = e.target.value; setRappel(c, v, $('#rpN').value); };
+  $('#rpN').onchange = e => { if(rappelD(c)) setRappel(c, rappelD(c), e.target.value); };
+  $('#rpN').onkeydown = e => { if(e.key==='Enter'){ e.preventDefault(); e.target.blur(); } };
+  if($('#rpDone')) $('#rpDone').onclick = () => setRappel(c, '', '');
 }
 async function changeStatutBureau(c, v){
   const t = Date.now(), old = {statut:c.statut, statutT:c.statutT};
@@ -938,7 +974,7 @@ function renderList(){
   const canRel = SYNC.role==='viewer' && !!SYNC.token;
   $('#list').innerHTML = items.map(c => {
     const l = lastRel(c), late = aRelancer(c), today = relAuj(c);
-    const last = c.exemple ? '' : `<span class="last">${l ? `<span class="lbl">Dernière relance :</span> ${MODES[l.m].ic} <span class="num">${fmtDM(l.t)}</span> à <span class="num">${fmtHM(l.t)}</span>` : `<span class="lbl">Jamais relancé</span>`}${late ? `<span class="flag">à relancer · ${joursSans(c)} j</span>` : today ? `<span class="flag today">relancé aujourd’hui</span>` : ''}</span>`;
+    const last = c.exemple ? '' : `<span class="last">${l ? `<span class="lbl">Dernière relance :</span> ${MODES[l.m].ic} <span class="num">${fmtDM(l.t)}</span> à <span class="num">${fmtHM(l.t)}</span>` : `<span class="lbl">Jamais relancé</span>`}${late ? `<span class="flag">à relancer · ${joursSans(c)} j</span>` : today ? `<span class="flag today">relancé aujourd’hui</span>` : ''}${rpFlag(c)}</span>`;
     const btns = canRel && actif(c) ? `<span class="rels">${Object.entries(MODES).map(([m, M]) => { const h = relHref(c, m);
       return `<a class="rel" data-rel="${m}" href="${h ? esc(h) : '#'}" ${h ? '' : 'aria-disabled="true" tabindex="-1"'} aria-label="${M.lbl} ${esc(fullName(c))}">${ICON_REL[m]}${M.lbl}</a>`; }).join('')}</span>` : '';
     const hist = S.open.has(c.id) ? `<ul class="hist">${[...relsOf(c)].reverse().map(r => `<li><span class="k">${MODES[r.m]?.ic||''} ${MODES[r.m]?.lbl||''}</span><span class="num">${fmtDM(r.t)} · ${fmtHM(r.t)}</span></li>`).join('') || '<li>Aucune relance pour l’instant.</li>'}${c.date ? `<li><span class="k">🏠 Visite</span><span class="num">${fmtDM(visiteT(c))}</span></li>` : ''}</ul>` : '';
@@ -985,7 +1021,8 @@ const HFILTERS = [
   {k:'devis', l:'Devis envoyés', f:c => c.statut==='devis'},
   {k:'signe', l:'Signés', f:c => c.statut==='signe'},
   {k:'relancer', l:'À relancer', f:c => aRelancer(c)},
-  {k:'auj', l:'Relancés aujourd’hui', f:c => relAuj(c)}];
+  {k:'auj', l:'Relancés aujourd’hui', f:c => relAuj(c)},
+  {k:'rappel', l:'Rappels du jour', f:c => rappelDu(c)}];
 function homeCards(){
   const hf = HFILTERS.find(x=>x.k===S.hf) || HFILTERS[0];
   const reel = S.list.filter(c=>!c.exemple);
@@ -1003,6 +1040,7 @@ function homeCards(){
       <span class="foot"><span>${c.date ? 'Visite le <span class="num">'+new Date(c.date).toLocaleDateString('fr-FR')+'</span>' : ''}</span>${
         late ? `<span class="flag">à relancer · ${joursSans(c)} j</span>` : today ? `<span class="flag today">relancé aujourd’hui</span>`
         : c.exemple ? '' : `<span>${l ? 'relancé le <span class="num">'+fmtDM(l.t)+'</span>' : 'jamais relancé'}</span>`}</span>
+      ${rpFlag(c) ? `<span class="row">${rpFlag(c)}</span>` : ''}
       ${btns}
     </div>`; };
   $('#homeTiles').innerHTML = HFILTERS.map(x => `<button class="htile st-${x.k}" type="button" data-hf="${x.k}" aria-pressed="${x.k===hf.k}"><span class="v">${reel.filter(x.f).length}</span><span class="l">${x.l}</span></button>`).join('');
@@ -1082,6 +1120,7 @@ function clientHTML(side){
         ${field('date','Date de visite',{type:'date'})}
         ${field('statut','Statut',{options:Object.entries(STATUTS), noBlank:true})}
       </div>
+      <div class="rappel" id="rappel"></div>
       <div class="contact" id="contact"></div>
     </section>` : `
     <section class="card" id="secClient">
@@ -1098,6 +1137,7 @@ function clientHTML(side){
         ${field('date','Date de visite',{type:'date'})}
         ${field('statut','Statut',{options:Object.entries(STATUTS), noBlank:true})}
       </div>
+      <div class="rappel" id="rappel"></div>
       <div class="contact" id="contact"></div>
     </section>`;
 }
@@ -1106,7 +1146,7 @@ function renderSide(){
   if(clientInSide()){
     lp.hidden=true; cp.hidden=false;
     cp.innerHTML = `<button class="btn sm" type="button" id="toList">‹ Tous les chantiers</button>${clientHTML(true)}`;
-    cp.oninput = onField; lockIfViewer();
+    cp.oninput = onField; renderRappel(); lockIfViewer();
     $('#toList').onclick = goHome;
   } else { lp.hidden=false; cp.hidden=true; cp.innerHTML=''; }
 }
@@ -1298,7 +1338,7 @@ function renderMain(){
   if($('#refreshBtn')) $('#refreshBtn').onclick = async () => { const o=S.cur; await loadRemote(true); if(o && S.cur===byId(o.id)){ S.media = await Sync.api('GET', `/chantiers/${encodeURIComponent(o.id)}/media`).catch(()=>S.media); renderMain(); } toast('Dossiers à jour'); };
   $$('.jump a', m).forEach(a => a.onclick = e => { e.preventDefault(); $(a.getAttribute('href')).scrollIntoView({behavior:'smooth'}); });
   m.querySelector('.page').oninput = onField;
-  renderContact(); renderGallery(); mountDrawing(); bindMesures(); updateTotals();
+  renderContact(); renderRappel(); renderGallery(); mountDrawing(); bindMesures(); updateTotals();
   $('#quick').onclick = e => { const b=e.target.closest('button'); if(!b) return; const ta=$('#f_notes');
     ta.value = (ta.value.trim() ? ta.value.replace(/\s*$/,'\n') : '') + '• ' + b.textContent; S.cur.notes = ta.value; touch(); };
   $('#delChantier').onclick = e => armed(e.currentTarget, 'Confirmer : tout effacer', async () => {
@@ -1313,7 +1353,7 @@ function renderMain(){
 function lockIfViewer(){
   if(SYNC.role!=='viewer') return;
   $$('#main input, #main select, #main textarea, #clientPane input, #clientPane select, #clientPane textarea').forEach(el => {
-    if(el.type==='file' || el.id==='f_statut') return;   // le statut reste modifiable au bureau
+    if(el.type==='file' || el.id==='f_statut' || el.id==='rpD' || el.id==='rpN') return;   // rappel aussi   // le statut reste modifiable au bureau
     if(el.tagName==='SELECT' || el.type==='checkbox' || el.type==='date') el.disabled = true; else el.readOnly = true;
     if(el.placeholder) el.placeholder = '—';
   });

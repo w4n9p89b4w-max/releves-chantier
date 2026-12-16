@@ -87,7 +87,7 @@ api.get('/media-ids', (req, res) => res.json(q.mediaIds.all()));
 // --- Suivi client : relances (appel / message / mail) notées depuis l'iPhone ou le PC ---
 // Un élément 'suivi-<dossier>' par dossier (kind 'suivi', rel = [{m, t}]) ; la tablette le récupère comme les autres (rev).
 const RELANCE = new Set(['tel', 'sms', 'mail']);
-api.get('/suivi', (req, res) => res.json(q.suiviAll.all().map(r => { const m = JSON.parse(r.json); return { chantierId: m.chantierId, rel: m.rel || [], statut: m.statut || null }; })));
+api.get('/suivi', (req, res) => res.json(q.suiviAll.all().map(r => { const m = JSON.parse(r.json); return { chantierId: m.chantierId, rel: m.rel || [], statut: m.statut || null, rappel: m.rappel || null }; })));
 const editSuivi = db.transaction((cid, fn) => {
   const id = 'suivi-' + cid, row = q.mediaOne.get(id);
   const m = row ? JSON.parse(row.json) : { id, chantierId: cid, kind: 'suivi', rel: [], created: Date.now() };
@@ -109,6 +109,16 @@ api.post('/suivi/:cid/statut', (req, res) => {
   const m = editSuivi(req.params.cid, s => { s.statut = { v: statut, t }; });
   const row = chantierOne.get(req.params.cid);
   if (row) { const c = JSON.parse(row.json); c.statut = statut; c.statutT = t; q.putChantier.run(c.id, JSON.stringify(c), Number(c.updated) || Date.now()); }
+  res.json(m);
+});
+// Rappel à une date noté depuis l'ordinateur / l'iPhone : {d:'AAAA-MM-JJ' (vide = effacé), note, t} ; recopié dans le dossier du serveur
+api.post('/suivi/:cid/rappel', (req, res) => {
+  const { d = '', note = '', t } = req.body || {};
+  if (!validId(req.params.cid) || typeof d !== 'string' || (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) || typeof note !== 'string' || !Number.isFinite(t)) return res.status(400).json({ error: 'Rappel invalide' });
+  const r = { d, note: note.slice(0, 200), t };
+  const m = editSuivi(req.params.cid, s => { s.rappel = r; });
+  const row = chantierOne.get(req.params.cid);
+  if (row) { const c = JSON.parse(row.json); if (!c.rappel || !(c.rappel.t >= t)) { c.rappel = r; q.putChantier.run(c.id, JSON.stringify(c), Number(c.updated) || Date.now()); } }
   res.json(m);
 });
 api.delete('/suivi/:cid/:t', (req, res) => {
