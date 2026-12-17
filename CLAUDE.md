@@ -25,6 +25,7 @@ Répondre en français, simplement (l'utilisateur n'est pas développeur).
   la règle `releves.fayetcardoso.fr → http://localhost:3010` est ajoutée par `installer-pi.sh` avant la règle finale http_status:404.
   Conseillé : application Cloudflare Access sur cette adresse (données clients).
 - Tableau de bord du Pi : Cockpit (installé le 17/12/2026, https://<ip du Pi>:9090 à la maison ; le Pi est passé en 192.168.1.22). Accès à distance : `acces-pi-distance.sh` → https://pi.fayetcardoso.fr (refuse de s'installer si l'adresse n'est pas déjà protégée par Cloudflare Access ; écrit /etc/cockpit/cockpit.conf Origins + ProtocolHeader, règle tunnel → https://localhost:9090 noTLSVerify).
+- Accès à distance au Pi lui-même : Tailscale (installé le 17/12/2026, compte etienne@fayetcardoso.fr) : SSH et Cockpit via l'adresse 100.x du Pi, depuis n'importe où. Le script acces-pi-distance.sh n'a pas été lancé (pas nécessaire).
 - Commandes utiles sur le Pi : `sudo systemctl status releves-chantier`, `sudo journalctl -u releves-chantier -n 50`,
   `sudo systemctl start releves-chantier-maj` (forcer la mise à jour), `systemctl list-timers | grep releves`.
 
