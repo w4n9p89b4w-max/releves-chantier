@@ -1044,8 +1044,7 @@ body.embed .rc-only{display:inline-flex!important}
       <button data-tsteps="13" class="reset-btn dw-tool" id="dw-tool-dim" onclick="dwSetTool('dim')" title="Mesure : cliquer 2 points pour coter la distance (accrochage sur les coins extérieurs des tubes et sommets des tôles). Cliquer une cote existante pour changer sa valeur : les traits sont déplacés sans être raccourcis.">📏 Mesure</button>
       <button data-tsteps="13" class="reset-btn dw-tool" id="dw-tool-rep" onclick="dwSetTool('rep')" title="Ligne en pointillés : simple repère de plan, ne compte pas comme tube ni comme tôle (aucun prix)">┄ Repère</button>
         <span data-tsteps="13" style="border-left:1px solid var(--border);height:20px;margin:0 4px"></span>
-      <button data-tsteps="13" class="reset-btn" onclick="dwCopySel()" title="Copier l'élément sélectionné (Ctrl+C)">⧉ Copier</button>
-      <button data-tsteps="13" class="reset-btn" onclick="dwPaste()" title="Coller une copie à l'endroit de la souris (Ctrl+V), puis la glisser où vous voulez">📋 Coller</button>
+      <button data-tsteps="13" class="reset-btn dw-tool" id="dw-tool-copy" onclick="dwCopySel()" title="Copier comme dans AutoCAD (Ctrl+C) : sélectionnez un ou plusieurs éléments, cliquez le point de base, puis chaque point où poser une copie. Échap = terminer.">⧉ Copier</button>
         <span data-tsteps="13" style="border-left:1px solid var(--border);height:20px;margin:0 4px"></span>
       <button data-tsteps="13" class="reset-btn dw-tool" id="dw-tool-pan" onclick="dwSetTool('pan')">✋ Déplacer la vue</button>
       <button data-tsteps="13" class="reset-btn" onclick="dwFit()">⤢ Recentrer</button>
@@ -7976,13 +7975,14 @@ function dwUndo(){
 }
 function dwDeleteSel(){
   const d=window._dw;
-  if(d.sel==null) return;
+  const ids=dwSelIds(); if(!ids.length) return;
   dwPushUndo();
-  d.tubes=d.tubes.filter(t=>t.id!==d.sel);
-  d.plates=d.plates.filter(t=>t.id!==d.sel);
-  d.dims=d.dims.filter(t=>t.id!==d.sel);
-  d.reps=(d.reps||[]).filter(t=>t.id!==d.sel);
-  d.sel=null;
+  const keep=t=>ids.indexOf(t.id)<0;
+  d.tubes=d.tubes.filter(keep);
+  d.plates=d.plates.filter(keep);
+  d.dims=d.dims.filter(keep);
+  d.reps=(d.reps||[]).filter(keep);
+  d.sel=null; d.msel=[];
   dwChanged();
 }
 function dwClearAll(){
@@ -8295,10 +8295,12 @@ const DW_TIPS={
   pli:'⌐ Plis : tout le contour est plié (rouge). Clic sur un côté = plier / déplier ce côté ; clic dans une tôle = tout le contour.',
   dim:'📏 Mesure : cliquez 2 points, tapez la nouvelle valeur + Entrée pour déplacer le dessin (Échap = garder la mesure). Cliquer une cote existante la rouvre.',
   pan:'✋ Déplacer la vue : cliquez-glissez (ou clic molette). Molette = zoom.',
-  rep:'┄ Repère : cliquez 2 points pour tracer une ligne en pointillés. C\'est un simple repère de plan : il ne compte ni comme tube, ni comme tôle, ni dans les prix — mais on peut s\'y accrocher.'
+  sel:'⬚ Sélection : clic = un élément ; Maj ou Ctrl + clic = en ajouter / retirer ; glisser dans le vide = fenêtre de sélection. Glisser un élément = le déplacer. Suppr = supprimer. ⧉ Copier (Ctrl+C) = copier la sélection. Double-clic sur une cote ou un repère = changer sa valeur.',
+  rep:'┄ Repère : cliquez 2 points pour tracer une ligne en pointillés — ou le 1er point puis tapez sa longueur (ex. {ex1}) et Entrée. Double-clic avec ⬚ Sélection = changer sa mesure. C\'est un simple repère de plan : il ne compte ni comme tube, ni comme tôle, ni dans les prix — mais on peut s\'y accrocher.'
 };
 function dwUpdateTip(){
   const d=window._dw, tool=d.tool, tip=document.getElementById('dw-tip'), u=d.unit||'mm';
+  if(tool==='copy' && tip){ const c=d.copy||{items:[]}; tip.textContent='⧉ Copier ('+c.items.length+' élément'+(c.items.length>1?'s':'')+') : '+(c.base?'cliquez le point où poser la copie — autant de fois que voulu'+(c.n?' ('+c.n+' copie'+(c.n>1?'s':'')+' posée'+(c.n>1?'s':'')+')':'')+'. Échap ou clic droit = terminer.':'cliquez le POINT DE BASE (accrochage actif).')+'  ·  '+(d.ortho?'Axe bloqué':'Axe libre')+' (F8)'; return; }
   const ex={mm:['1250','1500x800'],cm:['125','150x80'],m:['1,25','1,5x0,8']}[u]||['1250','1500x800'];
   if(tip) tip.textContent=DW_TIPS[tool]?(DW_TIPS[tool].replace('{ex1}',ex[0]).replace('{ex2}',ex[1])+'  ·  Unité : '+u+'  ·  '+(d.ortho?'Axe bloqué':'Axe libre')+' (F8, ou Maj maintenue = inverser)'):'';
 }
@@ -8307,7 +8309,9 @@ function dwSetTool(tool){
   d.tool=tool;
   dwUpdateTip();
   d.typed=''; d.cstart=null; d.start=null; d.cutPrev=null; d.pstart=null; d.ppts=null; d.pliPrev=null; d.dstart=null; d.rstart=null;
-  ['tube','sel','cut','rect','free','circle','pli','dim','rep','pan'].forEach(k=>{
+  if(tool!=='copy') d.copy=null;
+  if(tool!=='sel' && tool!=='copy'){ d.msel=[]; }
+  ['tube','sel','cut','rect','free','circle','pli','dim','rep','pan','copy'].forEach(k=>{
     const b=document.getElementById('dw-tool-'+k);
     if(!b) return;
     const on=k===tool;
@@ -8743,58 +8747,108 @@ function dwClickRep(pt){
   dwChanged();
 }
 function dwRepSvg(r,px,selected){
-  return `<line x1="${r.x1}" y1="${r.y1}" x2="${r.x2}" y2="${r.y2}" stroke="${selected?'#e8a13d':'#6b7280'}" stroke-width="${selected?2.4:1.6}" stroke-dasharray="10 6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  let s=`<line x1="${r.x1}" y1="${r.y1}" x2="${r.x2}" y2="${r.y2}" stroke="${selected?'#e8a13d':'#6b7280'}" stroke-width="${selected?2.4:1.6}" stroke-dasharray="10 6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  // sa mesure, écrite au milieu de la ligne (le long de la ligne, jamais à l'envers)
+  const L=Math.hypot(r.x2-r.x1,r.y2-r.y1);
+  if(L>=1){
+    let ang=Math.atan2(r.y2-r.y1,r.x2-r.x1)*180/Math.PI; if(ang>90) ang-=180; if(ang<-90) ang+=180;
+    const a=ang*Math.PI/180, nx=Math.sin(a), ny=-Math.cos(a), off=9/px;
+    const cx=(r.x1+r.x2)/2+nx*off, cy=(r.y1+r.y2)/2+ny*off;
+    s+=dwHaloText(`<text x="${cx.toFixed(1)}" y="${cy.toFixed(1)}" text-anchor="middle" font-size="${(11/px).toFixed(2)}" font-weight="600" fill="${selected?'#b45309':'#4b5563'}" transform="rotate(${ang.toFixed(2)} ${cx.toFixed(1)} ${cy.toFixed(1)})">${dwFmtLen(L)}</text>`,px);
+  }
+  return s;
+}
+// Changer la longueur d'un repère (double-clic avec ⬚ Sélection) : le 2e point glisse le long de la ligne.
+function dwEditRep(id){
+  const d=window._dw, r=(d.reps||[]).find(x=>x.id===id);
+  const i=dwSvgInfo(), wrap=document.getElementById('dw-wrap');
+  if(!r || !i || !wrap) return;
+  const L=Math.hypot(r.x2-r.x1,r.y2-r.y1); if(L<1e-6) return;
+  const old=document.getElementById('dw-dim-edit'); if(old) old.remove();
+  wrap.style.position='relative';
+  const inp=document.createElement('input');
+  inp.id='dw-dim-edit'; inp.type='text'; inp.inputMode='decimal'; inp.value=String(dwInputVal(L)).replace('.',',');
+  inp.title='Longueur du repère en '+(d.unit||'mm')+' — Entrée pour valider, Échap pour annuler';
+  inp.style.cssText='position:absolute;z-index:6;width:96px;padding:4px 6px;font-size:13px;font-weight:700;text-align:center;'
+    +'border:2px solid #9ca3af;border-radius:6px;background:#f3f4f6;color:#374151;transform:translate(-50%,-50%);'
+    +'left:'+(((r.x1+r.x2)/2-d.vb.x)*i.px)+'px;top:'+(((r.y1+r.y2)/2-d.vb.y)*i.px)+'px';
+  let done=false;
+  const close=()=>{ if(inp.parentNode) inp.remove(); wrap.focus(); };
+  inp.addEventListener('keydown',e=>{
+    e.stopPropagation();
+    if(e.key==='Enter'){
+      done=true; const v=parseFloat(String(inp.value).replace(',','.'))*dwUF(); close();
+      if(v>0){ dwPushUndo(); const R2=x=>Math.round(x*100)/100, k=v/L; r.x2=R2(r.x1+(r.x2-r.x1)*k); r.y2=R2(r.y1+(r.y2-r.y1)*k); dwChanged(); }
+      e.preventDefault();
+    } else if(e.key==='Escape'){ done=true; close(); e.preventDefault(); }
+  });
+  inp.addEventListener('blur',()=>{ if(!done) setTimeout(()=>{ if(inp.parentNode && document.activeElement!==inp) inp.remove(); },150); });
+  wrap.appendChild(inp);
+  setTimeout(()=>{ if(inp.parentNode){ inp.focus(); inp.select(); } }, 40);
 }
 function dwHitRep(p){
   const i=dwSvgInfo(), tol=7/(i?i.px:1), rs=window._dw.reps||[];
   for(let k=rs.length-1;k>=0;k--) if(dwDistToSeg(p,rs[k])<=tol) return rs[k].id;
   return null;
 }
-// Copier / coller : l'élément sélectionné (trait du relevé, tôle, cote, repère) est copié ; « Coller » le pose à
-// l'endroit de la souris (ou un peu décalé), sélectionné, prêt à être glissé.
-function dwSelObj(){
-  const d=window._dw, id=d.sel; if(id==null) return null;
-  const st=window._dwStep||1;
+/* ══ Sélection multiple + Copier façon AutoCAD ══
+   Sélection : clic = un élément ; Maj ou Ctrl + clic = ajouter / retirer ; glisser dans le vide = fenêtre
+   (tout ce qui est entièrement dedans). « ⧉ Copier » (Ctrl+C) : 1) point de base, 2) chaque clic pose une
+   copie décalée du point de base vers ce point — autant de copies que voulu — Échap / clic droit = fin. */
+function dwSelIds(){ const d=window._dw; const a=[]; if(d.sel!=null) a.push(d.sel); (d.msel||[]).forEach(id=>{ if(a.indexOf(id)<0) a.push(id); }); return a; }
+function dwIsSel(id){ const d=window._dw; return id===d.sel || (d.msel||[]).indexOf(id)>=0; }
+function dwObjById(id){
+  const d=window._dw, st=window._dwStep||1;
   const t=d.tubes.find(x=>x.id===id); if(t) return st===1?{kind:'t',o:t}:null;
-  const pl=d.plates.find(x=>x.id===id); if(pl) return {kind:'p',o:pl};
+  const pl=d.plates.find(x=>x.id===id); if(pl) return st===3?{kind:'p',o:pl}:null;
   const dm=d.dims.find(x=>x.id===id); if(dm) return {kind:'m',o:dm};
   const r=(d.reps||[]).find(x=>x.id===id); if(r) return {kind:'r',o:r};
   return null;
 }
+function dwShiftObj(it,dx,dy,newId){
+  const o=JSON.parse(JSON.stringify(it.o)), R=v=>Math.round(v*100)/100;
+  if(newId) o.id=window._dw.nextId++;
+  if(it.kind==='p') o.pts=o.pts.map(v=>[R(v[0]+dx),R(v[1]+dy)]);
+  else { o.x1=R(o.x1+dx); o.y1=R(o.y1+dy); o.x2=R(o.x2+dx); o.y2=R(o.y2+dy); }
+  if(it.kind==='t'){ delete o.r; delete o.ol; delete o.u; delete o.sig; }
+  if(it.kind==='m') delete o.r;
+  return o;
+}
 function dwCopySel(){
-  const d=window._dw, so=dwSelObj();
-  if(!so){ dwNote('Sélectionnez d\'abord un élément (outil ⬚ Sélection) pour le copier'+((window._dwStep||1)===3?' — à cette étape : tôle, cote ou repère.':'.')); return false; }
-  const o=JSON.parse(JSON.stringify(so.o));
-  if(so.kind==='t'){ delete o.r; delete o.ol; delete o.u; delete o.sig; }
-  d.clip={kind:so.kind,o,n:0};
-  dwNote('Copié — Ctrl+V ou « 📋 Coller » pour poser la copie.');
+  const d=window._dw;
+  const items=dwSelIds().map(dwObjById).filter(Boolean).map(it=>({kind:it.kind,o:JSON.parse(JSON.stringify(it.o))}));
+  if(!items.length){ dwNote('Sélectionnez d\'abord un ou plusieurs éléments (⬚ Sélection : clic, Maj+clic, ou fenêtre en glissant), puis « ⧉ Copier ».'); return false; }
+  dwSetTool('copy');
+  d.copy={items, base:null, n:0};
+  dwUpdateTip();
+  dwRender();
   return true;
 }
-function dwPaste(){
-  const d=window._dw, c=d.clip;
-  if(!c){ dwNote('Rien à coller : sélectionnez un élément puis « ⧉ Copier » (Ctrl+C).'); return; }
-  const st=window._dwStep||1;
-  if(c.kind==='t' && st!==1){ dwNote('Un trait du relevé se colle à l\'étape ① (Relevé).'); return; }
-  if(c.kind==='p' && st!==3){ dwNote('Une tôle se colle à l\'étape ③ (Tôle perforée).'); return; }
-  const o=JSON.parse(JSON.stringify(c.o));
-  const ref=c.kind==='p'?{x:o.pts[0][0],y:o.pts[0][1]}:{x:o.x1,y:o.y1};
-  // destination : la souris si elle est sur le dessin, sinon un décalage
-  const m=d.mouseW, vb=d.vb;
-  let dx, dy;
-  if(m && m.x>=vb.x && m.x<=vb.x+vb.w && m.y>=vb.y && m.y<=vb.y+vb.h){ const s=dwSnap(m,null); dx=s.x-ref.x; dy=s.y-ref.y; }
-  else { c.n++; dx=dy=Math.round(vb.w*0.04)*c.n; }
-  const R=v=>Math.round(v*100)/100;
+function dwCopyClick(pt){
+  const d=window._dw, c=d.copy; if(!c){ dwSetTool('sel'); return; }
+  const p=dwSnap(pt, c.base);
+  if(!c.base){ c.base={x:p.x,y:p.y}; dwUpdateTip(); dwRender(); return; }
+  const dx=p.x-c.base.x, dy=p.y-c.base.y;
+  if(Math.hypot(dx,dy)<0.5) return;
   dwPushUndo();
-  o.id=d.nextId++;
-  if(c.kind==='p') o.pts=o.pts.map(v=>[R(v[0]+dx),R(v[1]+dy)]);
-  else { o.x1=R(o.x1+dx); o.y1=R(o.y1+dy); o.x2=R(o.x2+dx); o.y2=R(o.y2+dy); }
-  if(c.kind==='t') d.tubes.push(o);
-  else if(c.kind==='p') d.plates.push(o);
-  else if(c.kind==='m'){ delete o.r; d.dims.push(o); }
-  else (d.reps=d.reps||[]).push(o);
-  dwSetTool('sel');
-  d.sel=o.id;
+  c.items.forEach(it=>{
+    const o=dwShiftObj(it,dx,dy,true);
+    if(it.kind==='t') d.tubes.push(o); else if(it.kind==='p') d.plates.push(o); else if(it.kind==='m') d.dims.push(o); else (d.reps=d.reps||[]).push(o);
+  });
+  c.n++;
+  dwUpdateTip();
   dwChanged();
+}
+function dwCopyEnd(){ const d=window._dw; if(d.tool==='copy'){ d.copy=null; dwSetTool('sel'); } }
+function dwBoxSelect(a,b){
+  const d=window._dw, st=window._dwStep||1;
+  const x0=Math.min(a.x,b.x), x1=Math.max(a.x,b.x), y0=Math.min(a.y,b.y), y1=Math.max(a.y,b.y);
+  const inside=(x,y)=>x>=x0&&x<=x1&&y>=y0&&y<=y1, ids=[];
+  if(st===1) d.tubes.forEach(t=>{ if(inside(t.x1,t.y1)&&inside(t.x2,t.y2)) ids.push(t.id); });
+  if(st===3) d.plates.forEach(pl=>{ if(pl.pts.every(v=>inside(v[0],v[1]))) ids.push(pl.id); });
+  d.dims.forEach(m=>{ if(inside(m.x1,m.y1)&&inside(m.x2,m.y2)) ids.push(m.id); });
+  (d.reps||[]).forEach(r=>{ if(inside(r.x1,r.y1)&&inside(r.x2,r.y2)) ids.push(r.id); });
+  return ids;
 }
 function dwHit(p){
   const i=dwSvgInfo(); const px=i?i.px:1;
@@ -9141,7 +9195,7 @@ function dwTypedRectEnd(from,cursor,typed){
 }
 function dwIsTyping(){
   const d=window._dw;
-  return (d.tool==='tube'&&!!d.start) || (d.tool==='free'&&!!(d.ppts&&d.ppts.length)) || (d.tool==='rect'&&!!d.pstart) || (d.tool==='circle'&&!!d.cstart);
+  return (d.tool==='tube'&&!!d.start) || (d.tool==='rep'&&!!d.rstart) || (d.tool==='free'&&!!(d.ppts&&d.ppts.length)) || (d.tool==='rect'&&!!d.pstart) || (d.tool==='circle'&&!!d.cstart);
 }
 function dwApplyTyped(){
   const d=window._dw, R=v=>Math.round(v*10)/10;
@@ -9159,6 +9213,15 @@ function dwApplyTyped(){
     d.tubes.push(nt);
     dwResolveChain();                       // mesure = longueur de coupe extérieure (onglets compris)
     d.start={x:nt.x2,y:nt.y2};
+    dwChanged();
+  } else if(d.tool==='rep' && d.rstart){            // repère : longueur tapée
+    const e=dwTypedEnd(d.rstart,d.cursor,d.typed);
+    d.typed='';
+    if(!e){ dwRender(); return; }
+    dwPushUndo();
+    const R2=v=>Math.round(v*100)/100;
+    (d.reps=d.reps||[]).push({id:d.nextId++, x1:R2(d.rstart.x), y1:R2(d.rstart.y), x2:R2(e.x), y2:R2(e.y)});
+    d.rstart=null;
     dwChanged();
   } else if(d.tool==='free' && d.ppts && d.ppts.length){
     const last={x:d.ppts[d.ppts.length-1][0], y:d.ppts[d.ppts.length-1][1]};
@@ -9182,7 +9245,7 @@ function dwApplyTyped(){
 function dwTypedOverlay(px){
   const d=window._dw;
   if(!d.typed || !dwIsTyping()) return '';
-  const from=d.tool==='tube'?d.start:d.tool==='rect'?d.pstart:d.tool==='circle'?d.cstart:{x:d.ppts[d.ppts.length-1][0],y:d.ppts[d.ppts.length-1][1]};
+  const from=d.tool==='tube'?d.start:d.tool==='rep'?d.rstart:d.tool==='rect'?d.pstart:d.tool==='circle'?d.cstart:{x:d.ppts[d.ppts.length-1][0],y:d.ppts[d.ppts.length-1][1]};
   const at=d.cursor||from, u=d.unit||'mm';
   const fs=13/px, label=(d.tool==='circle'?'Ø ':'')+d.typed.replace(/\./g,',')+(d.tool==='tube'?' '+u+' ext.  ⏎':' '+u+'  ⏎');
   const w=(label.length*0.62+1.2)*fs, hh=fs*1.7, x=at.x+16/px, y=at.y-16/px-hh;
@@ -9637,7 +9700,7 @@ function dwRender(){
   }
   // tôles perforées (sous les tubes) : motif de trous défini en mm réels
   html+='<defs><pattern id="dwPerf" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="#d5d9de"/><circle cx="12" cy="12" r="4.5" fill="#f4f6f8"/></pattern></defs>';
-  d.plates.forEach(pl=>{ html+=dwPlateSvg(pl, px, pl.id===d.sel); });
+  d.plates.forEach(pl=>{ html+=dwPlateSvg(pl, px, dwIsSel(pl.id)); });
   if(d.tool==='rect' && d.pstart && d.cursor){
     const q=dwRectPts(d.pstart,(d.typed&&dwTypedRectEnd(d.pstart,d.cursor,d.typed))||d.cursor);
     html+=`<g opacity=".7">${dwPlateSvg({id:-1,kind:'rect',pts:q},px,true)}</g>`;
@@ -9655,7 +9718,7 @@ function dwRender(){
     html+=`<polyline points="${pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill="rgba(79,131,232,.12)" stroke="#4f83e8" stroke-width="1.6" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`;
     d.ppts.forEach((v,k)=>{ html+=`<circle cx="${v[0]}" cy="${v[1]}" r="${(k===0?7:4)/px}" fill="${k===0?'#fff':'#4f83e8'}" stroke="#4f83e8" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`; });
   }
-  drawTubes.forEach(t=>{ html+=dwTubeSvg(t, px, t.id===d.sel, all); });
+  drawTubes.forEach(t=>{ html+=dwTubeSvg(t, px, dwIsSel(t.id), all); });
   if((window._dwStep||1)===2){            // étape ② : chaque trait porte son numéro (cf. tableau des tubes)
     let nn=0;
     d.tubes.forEach(t=>{
@@ -9667,9 +9730,25 @@ function dwRender(){
       html+=`<g><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(11/px).toFixed(2)}" fill="#fff" stroke="#1a56c8" stroke-width="2" vector-effect="non-scaling-stroke"/><text x="${cx.toFixed(1)}" y="${(cy+4/px).toFixed(1)}" text-anchor="middle" font-size="${(12/px).toFixed(2)}" font-weight="700" fill="#1a56c8">${nn}</text></g>`;
     });
   }
-  (d.reps||[]).forEach(r=>{ html+=dwRepSvg(r, px, r.id===d.sel); });
+  (d.reps||[]).forEach(r=>{ html+=dwRepSvg(r, px, dwIsSel(r.id)); });
   if(d.tool==='rep' && d.rstart && d.cursor) html+=`<g opacity=".8">${dwRepSvg({x1:d.rstart.x,y1:d.rstart.y,x2:d.cursor.x,y2:d.cursor.y},px,true)}</g>`;
-  d.dims.forEach(dm=>{ html+=dwDimSvg(dm, px, dm.id===d.sel, false); });
+  d.dims.forEach(dm=>{ html+=dwDimSvg(dm, px, dwIsSel(dm.id), false); });
+  if(d.box){
+    const x=Math.min(d.box.a.x,d.box.b.x), y=Math.min(d.box.a.y,d.box.b.y), w=Math.abs(d.box.b.x-d.box.a.x), h=Math.abs(d.box.b.y-d.box.a.y);
+    html+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="rgba(79,131,232,.08)" stroke="#4f83e8" stroke-width="1" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>`;
+  }
+  if(d.tool==='copy' && d.copy){
+    if(d.copy.base) html+=`<circle cx="${d.copy.base.x}" cy="${d.copy.base.y}" r="${5/px}" fill="#e8a13d" vector-effect="non-scaling-stroke"/>`;
+    if(d.copy.base && d.cursor){
+      const dx=d.cursor.x-d.copy.base.x, dy=d.cursor.y-d.copy.base.y;
+      html+=`<line x1="${d.copy.base.x}" y1="${d.copy.base.y}" x2="${d.cursor.x}" y2="${d.cursor.y}" stroke="#e8a13d" stroke-width="1.2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`;
+      const ghost=d.copy.items.map(it=>({kind:it.kind,o:dwShiftObj(it,dx,dy,false)}));
+      const gt=ghost.filter(g=>g.kind==='t').map(g=>Object.assign(g.o,{th:g.o.th||0}));
+      let gs='';
+      ghost.forEach(g=>{ if(g.kind==='p') gs+=dwPlateSvg(g.o,px,true); else if(g.kind==='t') gs+=dwTubeSvg(g.o,px,true,gt); else if(g.kind==='m') gs+=dwDimSvg(g.o,px,true,false); else gs+=dwRepSvg(g.o,px,true); });
+      html+=`<g opacity=".55">${gs}</g>`;
+    }
+  }
   if(d.tool==='dim' && d.dstart && d.cursor && Math.hypot(d.cursor.x-d.dstart.x,d.cursor.y-d.dstart.y)>=1){
     html+=`<g opacity=".8">${dwDimSvg({x1:d.dstart.x,y1:d.dstart.y,x2:d.cursor.x,y2:d.cursor.y,off:28/px},px,false,true)}</g>`;
   }
@@ -9700,7 +9779,7 @@ function dwRender(){
     });
   }
   // repère d'accrochage
-  if((d.tool==='tube'||d.tool==='rect'||d.tool==='free'||d.tool==='circle'||d.tool==='dim'||d.tool==='rep') && d.cursor){
+  if((d.tool==='tube'||d.tool==='rect'||d.tool==='free'||d.tool==='circle'||d.tool==='dim'||d.tool==='rep'||d.tool==='copy') && d.cursor){
     if(pv) html+=`<g opacity=".75">${dwTubeSvg(pv,px,true,all)}</g>`;
     html+=dwSnapMarker(d.cursor,px);
   }
@@ -9856,10 +9935,24 @@ function dwInit(){
       else if(d.tool==='pli') dwTogglePliAt(pt);
       else if(d.tool==='dim') dwClickDim(pt);
       else if(d.tool==='rep') dwClickRep(pt);
+      else if(d.tool==='copy') dwCopyClick(pt);
       else if(d.tool==='rect') dwClickRect(pt);
       else if(d.tool==='free') dwClickFree(pt);
       else if(d.tool==='circle') dwClickCircle(pt);
       else if(d.tool==='sel'){
+        // double-clic sur un repère : changer sa mesure (détecté ici : le dessin est redessiné entre les 2 clics)
+        if(e.detail>=2){ const rid=dwHitRep(pt); if(rid!=null){ d.drag=null; setTimeout(()=>dwEditRep(rid),0); return; } }
+        // Maj / Ctrl + clic : ajoute ou retire un élément de la sélection (et Maj / Ctrl + glisser dans le vide = fenêtre ajoutée)
+        if(e.shiftKey || e.ctrlKey || e.metaKey){
+          const hid=dwHit(pt);
+          if(hid!=null){
+            const ids=dwSelIds(), k=ids.indexOf(hid);
+            if(k>=0) ids.splice(k,1); else ids.push(hid);
+            d.sel=ids.length?ids[ids.length-1]:null; d.msel=ids.slice(0,-1);
+            dwRender(); return;
+          }
+          d.box={a:pt,b:pt,add:true}; dwRender(); return;
+        }
         // Poignée d'extrémité du tube déjà sélectionné ? sinon on (re)sélectionne et on saisit le corps.
         const i=dwSvgInfo(), R=10/(i?i.px:1);
         const curP=d.plates.find(t=>t.id===d.sel);
@@ -9878,7 +9971,12 @@ function dwInit(){
           if(Math.hypot(pt.x-cur.x1,pt.y-cur.y1)<=R) mode='p1';
           else if(Math.hypot(pt.x-cur.x2,pt.y-cur.y2)<=R) mode='p2';
         }
-        if(!mode){ d.sel=dwHit(pt); mode=d.sel!=null?'all':null; }
+        if(!mode){
+          const hid=dwHit(pt);
+          if(hid==null){ d.sel=null; d.msel=[]; d.box={a:pt,b:pt}; dwRender(); return; }      // dans le vide : fenêtre de sélection
+          if(!dwIsSel(hid)) d.msel=[];
+          d.sel=hid; mode='all';
+        }
         const selR=(d.reps||[]).find(t=>t.id===d.sel);
         if(selR && !d.tubes.find(t=>t.id===d.sel)){
           d.drag={kind:'rep',id:selR.id,mode:'all',from:pt,orig:{x1:selR.x1,y1:selR.y1,x2:selR.x2,y2:selR.y2},moved:false};
@@ -9897,7 +9995,8 @@ function dwInit(){
     });
     svg.addEventListener('mousemove',e=>{
       d.shiftInv=!!e.shiftKey;
-      d.mouseW=dwToWorld(e.clientX,e.clientY);                 // position de la souris (pour « Coller »)
+      d.mouseW=dwToWorld(e.clientX,e.clientY);
+      if(d.box){ d.box.b=d.mouseW; dwRender(); return; }
       if(d.drag && d.drag.kind==='rep'){
         const r=(d.reps||[]).find(t=>t.id===d.drag.id); if(!r){ d.drag=null; return; }
         const pt=dwToWorld(e.clientX,e.clientY), o=d.drag.orig;
@@ -9979,6 +10078,8 @@ function dwInit(){
         d.cursor=dwSnap(dwToWorld(e.clientX,e.clientY), d.dstart, -1); dwRender();
       } else if(d.tool==='rep'){
         d.cursor=dwSnap(dwToWorld(e.clientX,e.clientY), d.rstart); dwRender();
+      } else if(d.tool==='copy'){
+        d.cursor=dwSnap(dwToWorld(e.clientX,e.clientY), d.copy&&d.copy.base); dwRender();
       } else if(d.tool==='pli'){
         d.pliPrev=dwHitEdge(dwToWorld(e.clientX,e.clientY)); dwRender();
       } else if(d.tool==='circle'){
@@ -9991,15 +10092,26 @@ function dwInit(){
       }
     });
     const endPan=()=>{ if(d.pan){ d.pan=null; svg.style.cursor=d.tool==='pan'?'grab':(d.tool==='sel'?'default':'crosshair'); } };
-    const endDrag=()=>{ if(d.drag){ const m=d.drag.moved; d.drag=null; if(m) dwChanged(); } };
+    const endDrag=()=>{
+      if(d.box){
+        const b=d.box; d.box=null;
+        if(Math.hypot(b.b.x-b.a.x,b.b.y-b.a.y)*(dwSvgInfo()?.px||1)>=4){
+          const got=dwBoxSelect(b.a,b.b), ids=b.add?dwSelIds():[];
+          got.forEach(id=>{ if(ids.indexOf(id)<0) ids.push(id); });
+          d.sel=ids.length?ids[ids.length-1]:null; d.msel=ids.slice(0,-1);
+        }
+        dwRender(); return;
+      }
+      if(d.drag){ const m=d.drag.moved; d.drag=null; if(m) dwChanged(); }
+    };
     svg.addEventListener('mouseup',()=>{ endPan(); endDrag(); });
     window.addEventListener('mouseup',endDrag);
     svg.addEventListener('mouseleave',()=>{ endPan(); d.cursor=null; d.cutPrev=null; d.pliPrev=null; dwRender(); });
     svg.addEventListener('dblclick',e=>{
-      if(d.tool==='sel'){ const eid=dwHitDimLine(dwToWorld(e.clientX,e.clientY)); if(eid!=null){ dwEditDim(eid); return; } }
+      if(d.tool==='sel'){ const wp=dwToWorld(e.clientX,e.clientY), eid=dwHitDimLine(wp); if(eid!=null){ dwEditDim(eid); return; } const rid=dwHitRep(wp); if(rid!=null){ dwEditRep(rid); return; } }
       d.start=null; d.pstart=null; d.cstart=null; if(d.tool==='free' && d.ppts) dwFinishFree(); else dwRender();
     });
-    svg.addEventListener('contextmenu',e=>{ e.preventDefault(); d.typed=''; d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; d.rstart=null; dwRender(); });
+    svg.addEventListener('contextmenu',e=>{ e.preventDefault(); if(d.tool==='copy'){ dwCopyEnd(); return; } d.typed=''; d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; d.rstart=null; dwRender(); });
     svg.addEventListener('wheel',e=>{
       e.preventDefault();
       const f=e.deltaY<0?1/1.15:1.15;
@@ -10032,9 +10144,8 @@ function dwInit(){
           if(k==='Enter' && d.typed){ dwApplyTyped(); e.preventDefault(); return; }
         }
       }
-      if(e.key==='Escape'){ d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; d.rstart=null; dwRender(); }
+      if(e.key==='Escape'){ if(d.tool==='copy'){ dwCopyEnd(); return; } d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; d.rstart=null; dwRender(); }
       else if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='c'){ dwCopySel(); e.preventDefault(); }
-      else if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='v'){ dwPaste(); e.preventDefault(); }
       else if(e.key==='Enter' && d.tool==='free' && d.ppts){ dwFinishFree(); e.preventDefault(); }
       else if(e.key==='Delete' || e.key==='Backspace'){ dwDeleteSel(); e.preventDefault(); }
       else if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ dwUndo(); e.preventDefault(); }
