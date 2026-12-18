@@ -1042,6 +1042,10 @@ body.embed .rc-only{display:inline-flex!important}
       <button data-tsteps="3" class="reset-btn dw-tool" id="dw-tool-pli" onclick="dwPliButton()" title="Plie tout le contour des tôles d'un clic. Ensuite : clic sur un côté = plier / déplier ce côté ; clic dans une tôle = tout le contour. La surface des plis est ajoutée au total.">⌐ Plis</button>
         <span data-tsteps="13" style="border-left:1px solid var(--border);height:20px;margin:0 4px"></span><span data-tsteps="13" style="font-size:10px;font-weight:600;color:var(--gray-400);text-transform:uppercase;letter-spacing:.05em;margin-left:4px">Coter</span>
       <button data-tsteps="13" class="reset-btn dw-tool" id="dw-tool-dim" onclick="dwSetTool('dim')" title="Mesure : cliquer 2 points pour coter la distance (accrochage sur les coins extérieurs des tubes et sommets des tôles). Cliquer une cote existante pour changer sa valeur : les traits sont déplacés sans être raccourcis.">📏 Mesure</button>
+      <button data-tsteps="13" class="reset-btn dw-tool" id="dw-tool-rep" onclick="dwSetTool('rep')" title="Ligne en pointillés : simple repère de plan, ne compte pas comme tube ni comme tôle (aucun prix)">┄ Repère</button>
+        <span data-tsteps="13" style="border-left:1px solid var(--border);height:20px;margin:0 4px"></span>
+      <button data-tsteps="13" class="reset-btn" onclick="dwCopySel()" title="Copier l'élément sélectionné (Ctrl+C)">⧉ Copier</button>
+      <button data-tsteps="13" class="reset-btn" onclick="dwPaste()" title="Coller une copie à l'endroit de la souris (Ctrl+V), puis la glisser où vous voulez">📋 Coller</button>
         <span data-tsteps="13" style="border-left:1px solid var(--border);height:20px;margin:0 4px"></span>
       <button data-tsteps="13" class="reset-btn dw-tool" id="dw-tool-pan" onclick="dwSetTool('pan')">✋ Déplacer la vue</button>
       <button data-tsteps="13" class="reset-btn" onclick="dwFit()">⤢ Recentrer</button>
@@ -7842,7 +7846,7 @@ function renderDxfManualList(){
    écran, rien n'est exporté). Les tubes tracés alimentent le décompte/l'optimisation de découpe
    (dxfGatherTubePieces) avec leur propre profil. */
 window._dw = window._dw || {
-  tubes:[], plates:[], dims:[], undo:[], nextId:1, tool:'tube', start:null, cursor:null, sel:null, pan:null,
+  tubes:[], plates:[], dims:[], reps:[], undo:[], nextId:1, tool:'tube', start:null, cursor:null, sel:null, pan:null,
   vb:{x:-300,y:-300,w:4000,h:2500}, profile:{w:40,h:20}, face:'w', ortho:true,
   unit:'mm', snaps:{end:true,mid:true,center:true,line:true}, gridMm:10, lenMm:0,
 };
@@ -7959,14 +7963,14 @@ function dwToWorld(cx,cy){
 
 function dwPushUndo(){
   const d=window._dw;
-  d.undo.push(JSON.stringify({t:d.tubes,p:d.plates,m:d.dims}));
+  d.undo.push(JSON.stringify({t:d.tubes,p:d.plates,m:d.dims,r:d.reps||[]}));
   if(d.undo.length>100) d.undo.shift();
 }
 function dwUndo(){
   const d=window._dw;
   if(!d.undo.length) return;
   const snap=JSON.parse(d.undo.pop());
-  d.tubes=Array.isArray(snap)?snap:snap.t; d.plates=Array.isArray(snap)?d.plates:(snap.p||[]); d.dims=Array.isArray(snap)?d.dims:(snap.m||[]); d.dstart=null;
+  d.tubes=Array.isArray(snap)?snap:snap.t; d.plates=Array.isArray(snap)?d.plates:(snap.p||[]); d.dims=Array.isArray(snap)?d.dims:(snap.m||[]); if(!Array.isArray(snap)) d.reps=snap.r||[]; d.dstart=null; d.rstart=null;
   d.sel=null; d.start=null; d.pstart=null; d.cstart=null; d.ppts=null;
   dwChanged();
 }
@@ -7977,15 +7981,16 @@ function dwDeleteSel(){
   d.tubes=d.tubes.filter(t=>t.id!==d.sel);
   d.plates=d.plates.filter(t=>t.id!==d.sel);
   d.dims=d.dims.filter(t=>t.id!==d.sel);
+  d.reps=(d.reps||[]).filter(t=>t.id!==d.sel);
   d.sel=null;
   dwChanged();
 }
 function dwClearAll(){
   const d=window._dw;
-  if(!d.tubes.length && !d.plates.length && !d.dims.length) return;
+  if(!d.tubes.length && !d.plates.length && !d.dims.length && !(d.reps||[]).length) return;
   appConfirm('Effacer tout le dessin (tubes, tôles et mesures) ?\n(« ↶ Annuler » permet de revenir en arrière.)', ()=>{
     dwPushUndo();
-    d.tubes=[]; d.plates=[]; d.dims=[]; d.sel=null; d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null;
+    d.tubes=[]; d.plates=[]; d.dims=[]; d.reps=[]; d.sel=null; d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; d.rstart=null;
     dwChanged();
   }, 'Tout effacer');
 }
@@ -8221,7 +8226,7 @@ function dwRenderStep2(){
 }
 
 // Outils autorisés par étape : ① relevé (traits, cotes) · ③ tôle perforée (tôles, plis) ; ② et ④ = lecture seule.
-const DW_STEP_TOOLS={1:['tube','sel','cut','dim','pan'], 3:['sel','rect','free','circle','pli','dim','pan']};
+const DW_STEP_TOOLS={1:['tube','sel','cut','dim','rep','pan'], 3:['sel','rect','free','circle','pli','dim','rep','pan']};
 const DW_STEP_DEFAULT_TOOL={1:'tube', 3:'rect'};
 
 // Affichage selon l'étape : stepper, barre d'outils, panneaux, boutons de l'en-tête du dessin.
@@ -8289,7 +8294,8 @@ const DW_TIPS={
   free:'⬠ Tôle libre : cliquez chaque sommet ; recliquez le 1er point, double-clic ou Entrée pour fermer. Tapez une longueur + Entrée pour un côté exact.',
   pli:'⌐ Plis : tout le contour est plié (rouge). Clic sur un côté = plier / déplier ce côté ; clic dans une tôle = tout le contour.',
   dim:'📏 Mesure : cliquez 2 points, tapez la nouvelle valeur + Entrée pour déplacer le dessin (Échap = garder la mesure). Cliquer une cote existante la rouvre.',
-  pan:'✋ Déplacer la vue : cliquez-glissez (ou clic molette). Molette = zoom.'
+  pan:'✋ Déplacer la vue : cliquez-glissez (ou clic molette). Molette = zoom.',
+  rep:'┄ Repère : cliquez 2 points pour tracer une ligne en pointillés. C\'est un simple repère de plan : il ne compte ni comme tube, ni comme tôle, ni dans les prix — mais on peut s\'y accrocher.'
 };
 function dwUpdateTip(){
   const d=window._dw, tool=d.tool, tip=document.getElementById('dw-tip'), u=d.unit||'mm';
@@ -8300,8 +8306,8 @@ function dwSetTool(tool){
   const d=window._dw;
   d.tool=tool;
   dwUpdateTip();
-  d.typed=''; d.cstart=null; d.start=null; d.cutPrev=null; d.pstart=null; d.ppts=null; d.pliPrev=null; d.dstart=null;
-  ['tube','sel','cut','rect','free','circle','pli','dim','pan'].forEach(k=>{
+  d.typed=''; d.cstart=null; d.start=null; d.cutPrev=null; d.pstart=null; d.ppts=null; d.pliPrev=null; d.dstart=null; d.rstart=null;
+  ['tube','sel','cut','rect','free','circle','pli','dim','rep','pan'].forEach(k=>{
     const b=document.getElementById('dw-tool-'+k);
     if(!b) return;
     const on=k===tool;
@@ -8485,6 +8491,7 @@ function dwSnapSegs(excl){
     if(skip(pl.id)) return;
     for(let i=0;i<pl.pts.length;i++){ const a=pl.pts[i], b=pl.pts[(i+1)%pl.pts.length]; segs.push([a[0],a[1],b[0],b[1]]); }
   });
+  (d.reps||[]).forEach(r=>{ if(!skip(r.id)) segs.push([r.x1,r.y1,r.x2,r.y2]); });   // repères en pointillés
   return segs;
 }
 /* Intersection : croisement de deux lignes (face de tube x côté de tôle, deux faces, etc.) proche du curseur.
@@ -8574,6 +8581,7 @@ function dwSnapPoints(excl){
       add((v[0]+w[0])/2,(v[1]+w[1])/2,'mid');
     });
   });
+  (d.reps||[]).forEach(r=>{ if(excl!=null && r.id===excl) return; add(r.x1,r.y1,'end'); add(r.x2,r.y2,'end'); add((r.x1+r.x2)/2,(r.y1+r.y2)/2,'mid'); });
   if(d.tool==='free' && d.ppts) d.ppts.forEach(v=>add(v[0],v[1],'end'));
   if(d.tool==='circle' && d.cstart) add(d.cstart.x,d.cstart.y,'center');
   if(d.tool==='rect' || d.tool==='free' || d.tool==='circle'){   // tôles : coins des tubes (intérieurs + extérieurs)
@@ -8719,6 +8727,75 @@ function dwDistToSeg(p,t){
   u=Math.max(0,Math.min(1,u));
   return Math.hypot(p.x-(t.x1+u*dx), p.y-(t.y1+u*dy));
 }
+/* ══ Repères (lignes en pointillés) ══
+   d.reps = [{id,x1,y1,x2,y2}] : lignes de repère du plan, dessinées en pointillés. Elles ne sont NI des tubes
+   NI des tôles : aucun calcul (métrage, surfaces, découpe, prix) ne les lit. On peut s'y accrocher. */
+function dwClickRep(pt){
+  const d=window._dw;
+  const p=dwSnap(pt, d.rstart);
+  if(!d.rstart){ d.rstart={x:p.x,y:p.y}; dwRender(); return; }
+  if(Math.hypot(p.x-d.rstart.x,p.y-d.rstart.y)>=1){
+    dwPushUndo();
+    const R=v=>Math.round(v*100)/100;
+    (d.reps=d.reps||[]).push({id:d.nextId++, x1:R(d.rstart.x), y1:R(d.rstart.y), x2:R(p.x), y2:R(p.y)});
+  }
+  d.rstart=null;
+  dwChanged();
+}
+function dwRepSvg(r,px,selected){
+  return `<line x1="${r.x1}" y1="${r.y1}" x2="${r.x2}" y2="${r.y2}" stroke="${selected?'#e8a13d':'#6b7280'}" stroke-width="${selected?2.4:1.6}" stroke-dasharray="10 6" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+}
+function dwHitRep(p){
+  const i=dwSvgInfo(), tol=7/(i?i.px:1), rs=window._dw.reps||[];
+  for(let k=rs.length-1;k>=0;k--) if(dwDistToSeg(p,rs[k])<=tol) return rs[k].id;
+  return null;
+}
+// Copier / coller : l'élément sélectionné (trait du relevé, tôle, cote, repère) est copié ; « Coller » le pose à
+// l'endroit de la souris (ou un peu décalé), sélectionné, prêt à être glissé.
+function dwSelObj(){
+  const d=window._dw, id=d.sel; if(id==null) return null;
+  const st=window._dwStep||1;
+  const t=d.tubes.find(x=>x.id===id); if(t) return st===1?{kind:'t',o:t}:null;
+  const pl=d.plates.find(x=>x.id===id); if(pl) return {kind:'p',o:pl};
+  const dm=d.dims.find(x=>x.id===id); if(dm) return {kind:'m',o:dm};
+  const r=(d.reps||[]).find(x=>x.id===id); if(r) return {kind:'r',o:r};
+  return null;
+}
+function dwCopySel(){
+  const d=window._dw, so=dwSelObj();
+  if(!so){ dwNote('Sélectionnez d\'abord un élément (outil ⬚ Sélection) pour le copier'+((window._dwStep||1)===3?' — à cette étape : tôle, cote ou repère.':'.')); return false; }
+  const o=JSON.parse(JSON.stringify(so.o));
+  if(so.kind==='t'){ delete o.r; delete o.ol; delete o.u; delete o.sig; }
+  d.clip={kind:so.kind,o,n:0};
+  dwNote('Copié — Ctrl+V ou « 📋 Coller » pour poser la copie.');
+  return true;
+}
+function dwPaste(){
+  const d=window._dw, c=d.clip;
+  if(!c){ dwNote('Rien à coller : sélectionnez un élément puis « ⧉ Copier » (Ctrl+C).'); return; }
+  const st=window._dwStep||1;
+  if(c.kind==='t' && st!==1){ dwNote('Un trait du relevé se colle à l\'étape ① (Relevé).'); return; }
+  if(c.kind==='p' && st!==3){ dwNote('Une tôle se colle à l\'étape ③ (Tôle perforée).'); return; }
+  const o=JSON.parse(JSON.stringify(c.o));
+  const ref=c.kind==='p'?{x:o.pts[0][0],y:o.pts[0][1]}:{x:o.x1,y:o.y1};
+  // destination : la souris si elle est sur le dessin, sinon un décalage
+  const m=d.mouseW, vb=d.vb;
+  let dx, dy;
+  if(m && m.x>=vb.x && m.x<=vb.x+vb.w && m.y>=vb.y && m.y<=vb.y+vb.h){ const s=dwSnap(m,null); dx=s.x-ref.x; dy=s.y-ref.y; }
+  else { c.n++; dx=dy=Math.round(vb.w*0.04)*c.n; }
+  const R=v=>Math.round(v*100)/100;
+  dwPushUndo();
+  o.id=d.nextId++;
+  if(c.kind==='p') o.pts=o.pts.map(v=>[R(v[0]+dx),R(v[1]+dy)]);
+  else { o.x1=R(o.x1+dx); o.y1=R(o.y1+dy); o.x2=R(o.x2+dx); o.y2=R(o.y2+dy); }
+  if(c.kind==='t') d.tubes.push(o);
+  else if(c.kind==='p') d.plates.push(o);
+  else if(c.kind==='m'){ delete o.r; d.dims.push(o); }
+  else (d.reps=d.reps||[]).push(o);
+  dwSetTool('sel');
+  d.sel=o.id;
+  dwChanged();
+}
 function dwHit(p){
   const i=dwSvgInfo(); const px=i?i.px:1;
   const stp=window._dwStep||1;
@@ -8727,6 +8804,7 @@ function dwHit(p){
     if(dwDistToSeg(p,t)<=Math.max(t.th/2, 6/px)) return t.id;
   }
   const dmId=dwHitDim(p); if(dmId!=null) return dmId;
+  const rId=dwHitRep(p); if(rId!=null) return rId;
   return dwHitPlate(p);
 }
 
@@ -9589,6 +9667,8 @@ function dwRender(){
       html+=`<g><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(11/px).toFixed(2)}" fill="#fff" stroke="#1a56c8" stroke-width="2" vector-effect="non-scaling-stroke"/><text x="${cx.toFixed(1)}" y="${(cy+4/px).toFixed(1)}" text-anchor="middle" font-size="${(12/px).toFixed(2)}" font-weight="700" fill="#1a56c8">${nn}</text></g>`;
     });
   }
+  (d.reps||[]).forEach(r=>{ html+=dwRepSvg(r, px, r.id===d.sel); });
+  if(d.tool==='rep' && d.rstart && d.cursor) html+=`<g opacity=".8">${dwRepSvg({x1:d.rstart.x,y1:d.rstart.y,x2:d.cursor.x,y2:d.cursor.y},px,true)}</g>`;
   d.dims.forEach(dm=>{ html+=dwDimSvg(dm, px, dm.id===d.sel, false); });
   if(d.tool==='dim' && d.dstart && d.cursor && Math.hypot(d.cursor.x-d.dstart.x,d.cursor.y-d.dstart.y)>=1){
     html+=`<g opacity=".8">${dwDimSvg({x1:d.dstart.x,y1:d.dstart.y,x2:d.cursor.x,y2:d.cursor.y,off:28/px},px,false,true)}</g>`;
@@ -9613,14 +9693,14 @@ function dwRender(){
     html+=`<polygon points="${P}" fill="#e5484d" fill-opacity=".45" stroke="#e5484d" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
   }
   // poignées d'extrémité du tube sélectionné (glisser = déplacer l'extrémité, glisser le corps = tout déplacer)
-  const selT=d.tool==='sel' && d.tubes.find(t=>t.id===d.sel);
+  const selT=d.tool==='sel' && (d.tubes.find(t=>t.id===d.sel) || (d.reps||[]).find(t=>t.id===d.sel));
   if(selT){
     [[selT.x1,selT.y1],[selT.x2,selT.y2]].forEach(([hx,hy])=>{
       html+=`<circle cx="${hx}" cy="${hy}" r="${6/px}" fill="#fff" stroke="#e8a13d" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
     });
   }
   // repère d'accrochage
-  if((d.tool==='tube'||d.tool==='rect'||d.tool==='free'||d.tool==='circle'||d.tool==='dim') && d.cursor){
+  if((d.tool==='tube'||d.tool==='rect'||d.tool==='free'||d.tool==='circle'||d.tool==='dim'||d.tool==='rep') && d.cursor){
     if(pv) html+=`<g opacity=".75">${dwTubeSvg(pv,px,true,all)}</g>`;
     html+=dwSnapMarker(d.cursor,px);
   }
@@ -9741,6 +9821,7 @@ function dwFit(){
   });
   d.plates.forEach(pl=>{ const b=dwPlateBBox(pl); minX=Math.min(minX,b.x0); maxX=Math.max(maxX,b.x1); minY=Math.min(minY,b.y0); maxY=Math.max(maxY,b.y1); });
   d.dims.forEach(dm=>{ const g=dwDimGeom(dm,1); [[dm.x1,dm.y1],[dm.x2,dm.y2]].concat(g?[[g.p1.x,g.p1.y],[g.p2.x,g.p2.y]]:[]).forEach(([x,y])=>{ minX=Math.min(minX,x); maxX=Math.max(maxX,x); minY=Math.min(minY,y); maxY=Math.max(maxY,y); }); });
+  (d.reps||[]).forEach(r=>{ minX=Math.min(minX,r.x1,r.x2); maxX=Math.max(maxX,r.x1,r.x2); minY=Math.min(minY,r.y1,r.y2); maxY=Math.max(maxY,r.y1,r.y2); });
   const i=dwSvgInfo(); const ratio=i?i.r.height/i.r.width:0.6;
   let w=Math.max(maxX-minX,(maxY-minY)/ratio)*1.15||1000;
   w=Math.max(w,200);
@@ -9774,6 +9855,7 @@ function dwInit(){
       else if(d.tool==='cut') dwCutAt(pt);
       else if(d.tool==='pli') dwTogglePliAt(pt);
       else if(d.tool==='dim') dwClickDim(pt);
+      else if(d.tool==='rep') dwClickRep(pt);
       else if(d.tool==='rect') dwClickRect(pt);
       else if(d.tool==='free') dwClickFree(pt);
       else if(d.tool==='circle') dwClickCircle(pt);
@@ -9785,6 +9867,11 @@ function dwInit(){
           const vi=curP.pts.findIndex((v,k)=>(curP.kind!=='circle'||k%(DW_CIRCLE_N/4)===0) && Math.hypot(pt.x-v[0],pt.y-v[1])<=R);
           if(vi>=0){ d.drag={kind:'plate',id:curP.id,mode:'v'+vi,from:pt,orig:curP.pts.map(v=>v.slice()),moved:false}; dwRender(); return; }
         }
+        const curR=(d.reps||[]).find(t=>t.id===d.sel);
+        if(curR){
+          const m0=Math.hypot(pt.x-curR.x1,pt.y-curR.y1)<=R?'p1':Math.hypot(pt.x-curR.x2,pt.y-curR.y2)<=R?'p2':null;
+          if(m0){ d.drag={kind:'rep',id:curR.id,mode:m0,from:pt,orig:{x1:curR.x1,y1:curR.y1,x2:curR.x2,y2:curR.y2},moved:false}; dwRender(); return; }
+        }
         const cur=d.tubes.find(t=>t.id===d.sel);
         let mode=null;
         if(cur){
@@ -9792,6 +9879,11 @@ function dwInit(){
           else if(Math.hypot(pt.x-cur.x2,pt.y-cur.y2)<=R) mode='p2';
         }
         if(!mode){ d.sel=dwHit(pt); mode=d.sel!=null?'all':null; }
+        const selR=(d.reps||[]).find(t=>t.id===d.sel);
+        if(selR && !d.tubes.find(t=>t.id===d.sel)){
+          d.drag={kind:'rep',id:selR.id,mode:'all',from:pt,orig:{x1:selR.x1,y1:selR.y1,x2:selR.x2,y2:selR.y2},moved:false};
+          dwRender(); return;
+        }
         const selPl=d.plates.find(t=>t.id===d.sel);
         if(selPl && !d.tubes.find(t=>t.id===d.sel)){
           d.drag={kind:'plate',id:selPl.id,mode:'all',from:pt,orig:selPl.pts.map(v=>v.slice()),moved:false};
@@ -9805,6 +9897,25 @@ function dwInit(){
     });
     svg.addEventListener('mousemove',e=>{
       d.shiftInv=!!e.shiftKey;
+      d.mouseW=dwToWorld(e.clientX,e.clientY);                 // position de la souris (pour « Coller »)
+      if(d.drag && d.drag.kind==='rep'){
+        const r=(d.reps||[]).find(t=>t.id===d.drag.id); if(!r){ d.drag=null; return; }
+        const pt=dwToWorld(e.clientX,e.clientY), o=d.drag.orig;
+        if(!d.drag.moved){
+          if(Math.hypot(pt.x-d.drag.from.x,pt.y-d.drag.from.y)<3/(dwSvgInfo()?.px||1)) return;
+          dwPushUndo(); d.drag.moved=true;
+        }
+        if(d.drag.mode==='all'){
+          const s=dwSnap({x:o.x1+(pt.x-d.drag.from.x), y:o.y1+(pt.y-d.drag.from.y)}, null, r.id);
+          const dx=s.x-o.x1, dy=s.y-o.y1;
+          r.x1=o.x1+dx; r.y1=o.y1+dy; r.x2=o.x2+dx; r.y2=o.y2+dy;
+        } else {
+          const fixed=d.drag.mode==='p1'?{x:o.x2,y:o.y2}:{x:o.x1,y:o.y1};
+          const s=dwSnap(pt, dwOrthoOn()?fixed:null, r.id);
+          if(d.drag.mode==='p1'){ r.x1=s.x; r.y1=s.y; } else { r.x2=s.x; r.y2=s.y; }
+        }
+        dwRender(); return;
+      }
       if(d.drag && d.drag.kind==='plate'){
         const pl=d.plates.find(t=>t.id===d.drag.id); if(!pl){ d.drag=null; return; }
         const pt=dwToWorld(e.clientX,e.clientY), o=d.drag.orig;
@@ -9866,6 +9977,8 @@ function dwInit(){
         d.cursor=p; dwRender();
       } else if(d.tool==='dim'){
         d.cursor=dwSnap(dwToWorld(e.clientX,e.clientY), d.dstart, -1); dwRender();
+      } else if(d.tool==='rep'){
+        d.cursor=dwSnap(dwToWorld(e.clientX,e.clientY), d.rstart); dwRender();
       } else if(d.tool==='pli'){
         d.pliPrev=dwHitEdge(dwToWorld(e.clientX,e.clientY)); dwRender();
       } else if(d.tool==='circle'){
@@ -9886,7 +9999,7 @@ function dwInit(){
       if(d.tool==='sel'){ const eid=dwHitDimLine(dwToWorld(e.clientX,e.clientY)); if(eid!=null){ dwEditDim(eid); return; } }
       d.start=null; d.pstart=null; d.cstart=null; if(d.tool==='free' && d.ppts) dwFinishFree(); else dwRender();
     });
-    svg.addEventListener('contextmenu',e=>{ e.preventDefault(); d.typed=''; d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; dwRender(); });
+    svg.addEventListener('contextmenu',e=>{ e.preventDefault(); d.typed=''; d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; d.rstart=null; dwRender(); });
     svg.addEventListener('wheel',e=>{
       e.preventDefault();
       const f=e.deltaY<0?1/1.15:1.15;
@@ -9919,7 +10032,9 @@ function dwInit(){
           if(k==='Enter' && d.typed){ dwApplyTyped(); e.preventDefault(); return; }
         }
       }
-      if(e.key==='Escape'){ d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; dwRender(); }
+      if(e.key==='Escape'){ d.start=null; d.pstart=null; d.cstart=null; d.ppts=null; d.dstart=null; d.rstart=null; dwRender(); }
+      else if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='c'){ dwCopySel(); e.preventDefault(); }
+      else if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='v'){ dwPaste(); e.preventDefault(); }
       else if(e.key==='Enter' && d.tool==='free' && d.ppts){ dwFinishFree(); e.preventDefault(); }
       else if(e.key==='Delete' || e.key==='Backspace'){ dwDeleteSel(); e.preventDefault(); }
       else if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ dwUndo(); e.preventDefault(); }
@@ -10095,6 +10210,7 @@ function dwBuildPlanSvg(widthPx,maxHeightPx){
   d.tubes.forEach(t=>{ if(dwTubeLen(t)<1e-6) return; dwTubeGeom(t,d.tubes).pts.forEach(p=>ext(p.x,p.y)); });
   d.plates.forEach(pl=>pl.pts.forEach(v=>ext(v[0],v[1])));
   d.dims.forEach(dm=>{ const g=dwDimGeom(dm,1); ext(dm.x1,dm.y1); ext(dm.x2,dm.y2); if(g){ ext(g.p1.x,g.p1.y); ext(g.p2.x,g.p2.y); } });
+  (d.reps||[]).forEach(r=>{ ext(r.x1,r.y1); ext(r.x2,r.y2); });
   if(!isFinite(minX)) return '';
   const span=Math.max(maxX-minX,maxY-minY,100);
   const m=span*0.07+60;
@@ -10104,6 +10220,7 @@ function dwBuildPlanSvg(widthPx,maxHeightPx){
   s+='<defs><pattern id="dwPerf" width="24" height="24" patternUnits="userSpaceOnUse"><rect width="24" height="24" fill="#d5d9de"/><circle cx="12" cy="12" r="4.5" fill="#f4f6f8"/></pattern></defs>';
   d.plates.forEach(pl=>{ s+=dwPlateSvg(pl,px,false); });
   d.tubes.forEach(t=>{ s+=dwTubeSvg(t,px,false,d.tubes); });
+  (d.reps||[]).forEach(r=>{ s+=dwRepSvg(r,px,false); });
   d.dims.forEach(dm=>{ s+=dwDimSvg(dm,px,false,false); });
   return s+'</svg>';
 }
